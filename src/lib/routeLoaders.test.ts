@@ -106,17 +106,73 @@ describe('retryDynamicImport', () => {
     const { retryDynamicImport } = await import('./routeLoaders');
     const recover = vi.fn();
     const loader = vi.fn().mockRejectedValue(new Error('syntax'));
-    await expect(retryDynamicImport(loader, [200], recover)).rejects.toThrow('syntax');
+    await expect(retryDynamicImport(loader, [200], { recover })).rejects.toThrow('syntax');
     expect(loader).toHaveBeenCalledOnce();
     expect(recover).not.toHaveBeenCalled();
   });
 
-  it('asks for a one-time document reload after Safari import failures are exhausted', async () => {
+  it('asks for a one-time document reload after Safari import failures are exhausted on the active route', async () => {
     const { retryDynamicImport } = await import('./routeLoaders');
     const recover = vi.fn().mockReturnValue(true);
     const loader = vi.fn().mockRejectedValue(new TypeError('Importing a module script failed.'));
-    await expect(retryDynamicImport(loader, [], recover)).rejects.toThrow(/Importing a module script failed/);
+    await expect(retryDynamicImport(loader, [], { recover, loaderId: 'home' })).rejects.toThrow(/Importing a module script failed/);
     expect(loader).toHaveBeenCalledOnce();
     expect(recover).toHaveBeenCalledOnce();
+  });
+
+  it('does not reload when a prefetch exhausts retries', async () => {
+    const { retryDynamicImport } = await import('./routeLoaders');
+    const recover = vi.fn();
+    const loader = vi.fn().mockRejectedValue(new TypeError('Failed to fetch dynamically imported module'));
+    await expect(
+      retryDynamicImport(loader, [], { recover, reloadOnExhausted: false, loaderId: 'nearbyGroups' }),
+    ).rejects.toThrow(/Failed to fetch/);
+    expect(loader).toHaveBeenCalledOnce();
+    expect(recover).not.toHaveBeenCalled();
+  });
+
+  it('prefetchPath stays best-effort so hovering Local Groups cannot reload Create Event', async () => {
+    const { routeLoaders, prefetchPath } = await import('./routeLoaders');
+    const nearby = vi.spyOn(routeLoaders, 'nearbyGroups').mockImplementation(async (opts) => {
+      expect(opts).toEqual({ reloadOnExhausted: false });
+      throw new TypeError('Failed to fetch dynamically imported module');
+    });
+    await prefetchPath('/nearby');
+    expect(nearby).toHaveBeenCalledWith({ reloadOnExhausted: false });
+  });
+
+  it('resolves a successful import when the sessionStorage getter is blocked', async () => {
+    const original = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
+    Object.defineProperty(window, 'sessionStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('The operation is insecure.', 'SecurityError');
+      },
+    });
+    try {
+      const { retryDynamicImport } = await import('./routeLoaders');
+      await expect(retryDynamicImport(() => Promise.resolve({ default: 'Home' }), [])).resolves.toEqual({
+        default: 'Home',
+      });
+    } finally {
+      if (original) Object.defineProperty(window, 'sessionStorage', original);
+    }
+  });
+
+  it('rejects with the original import error when storage is blocked', async () => {
+    const original = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
+    Object.defineProperty(window, 'sessionStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('The operation is insecure.', 'SecurityError');
+      },
+    });
+    const err = new TypeError('Failed to fetch dynamically imported module');
+    try {
+      const { retryDynamicImport } = await import('./routeLoaders');
+      await expect(retryDynamicImport(() => Promise.reject(err), [])).rejects.toBe(err);
+    } finally {
+      if (original) Object.defineProperty(window, 'sessionStorage', original);
+    }
   });
 });

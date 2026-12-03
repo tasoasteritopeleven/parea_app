@@ -48,4 +48,24 @@ describe('ErrorBoundary import recovery', () => {
     expect(document.querySelector('[data-import-retry]')).toBeNull();
     unmount();
   });
+
+  it('renders Try again without LanguageProvider after a failed lazy import', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    expect(() => {
+      flushSync(() =>
+        root.render(
+          <ErrorBoundary>
+            <Boom message="Failed to fetch dynamically imported module" />
+          </ErrorBoundary>,
+        ),
+      );
+    }).not.toThrow();
+    const btn = document.querySelector('[data-import-retry]') as HTMLButtonElement | null;
+    expect(btn).toBeTruthy();
+    expect(btn?.textContent).toMatch(/Δοκίμασε ξανά|Try again/);
+    flushSync(() => root.unmount());
+    container.remove();
+  });
 });

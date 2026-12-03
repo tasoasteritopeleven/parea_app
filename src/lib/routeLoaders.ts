@@ -10,79 +10,95 @@ import {
 
 export { isRetryableImportError } from './retryableImport';
 
+export type RetryDynamicImportOptions = {
+  loaderId?: string;
+  recover?: (err: unknown) => boolean;
+  /** Prefetch/hover must stay best-effort. Only the active route reloads. */
+  reloadOnExhausted?: boolean;
+};
+
 /** Cloudflare / Vite HMR can drop the first fetch of a lazy page; retry before React.lazy caches the rejection. */
 export async function retryDynamicImport<T>(
   loader: () => Promise<T>,
   delaysMs: readonly number[] = [200, 800],
-  recover: (err: unknown) => boolean = recoverFromFailedRouteImport,
+  opts: RetryDynamicImportOptions = {},
 ): Promise<T> {
+  const loaderId = opts.loaderId ?? 'route';
+  const reloadOnExhausted = opts.reloadOnExhausted !== false;
+  const recover = opts.recover ?? ((err: unknown) => recoverFromFailedRouteImport(err, loaderId));
   let last: unknown;
   for (let attempt = 0; attempt <= delaysMs.length; attempt += 1) {
     try {
       const mod = await loader();
-      clearRouteImportReloadGuard();
+      clearRouteImportReloadGuard(loaderId);
       return mod;
     } catch (err) {
       last = err;
       if (!isRetryableImportError(err)) throw err;
       if (attempt === delaysMs.length) {
-        recover(err);
+        if (reloadOnExhausted) recover(err);
         throw err;
       }
       await new Promise((resolve) => setTimeout(resolve, delaysMs[attempt]));
     }
   }
-  recover(last);
+  if (reloadOnExhausted) recover(last);
   throw last;
 }
 
-function loadPage<M>(importer: () => Promise<M>): () => Promise<M> {
-  return () => retryDynamicImport(importer);
+type RouteLoadOpts = { reloadOnExhausted?: boolean };
+
+function loadPage<M>(loaderId: string, importer: () => Promise<M>): (opts?: RouteLoadOpts) => Promise<M> {
+  return (opts) =>
+    retryDynamicImport(importer, [200, 800], {
+      loaderId,
+      reloadOnExhausted: opts?.reloadOnExhausted !== false,
+    });
 }
 
 export const routeLoaders = {
-  home: loadPage(() => import('../pages/Home')),
-  notFound: loadPage(() => import('../pages/not-found')),
-  eventDetail: loadPage(() => import('../pages/EventDetail')),
-  plans: loadPage(() => import('../pages/Plans')),
-  trustCenter: loadPage(() => import('../pages/TrustCenter')),
-  profile: loadPage(() => import('../pages/Profile')),
-  adminDashboard: loadPage(() => import('../pages/AdminDashboard')),
-  organizerDashboard: loadPage(() => import('../pages/OrganizerDashboard')),
-  joinGroupFlow: loadPage(() => import('../components/groups/JoinGroupFlow')),
-  groupChat: loadPage(() => import('../pages/GroupChat')),
-  organizerProfile: loadPage(() => import('../pages/OrganizerProfile')),
-  notifications: loadPage(() => import('../pages/Notifications')),
-  categories: loadPage(() => import('../pages/Categories')),
-  nearbyGroups: loadPage(() => import('../pages/NearbyGroups')),
-  history: loadPage(() => import('../pages/History')),
-  savedEvents: loadPage(() => import('../pages/SavedEvents')),
-  reportIssue: loadPage(() => import('../pages/ReportIssue')),
-  postEventFeedback: loadPage(() => import('../pages/PostEventFeedback')),
-  login: loadPage(() => import('../pages/Login')),
-  myCalendar: loadPage(() => import('../pages/MyCalendar')),
-  myConnections: loadPage(() => import('../pages/MyConnections')),
-  inbox: loadPage(() => import('../pages/Inbox')),
-  createEventFlow: loadPage(() => import('../pages/CreateEventFlow')),
-  wallet: loadPage(() => import('../pages/Wallet')),
-  verificationCenter: loadPage(() => import('../pages/VerificationCenter')),
-  settingsAndPrivacy: loadPage(() => import('../pages/SettingsAndPrivacy')),
-  helpCenter: loadPage(() => import('../pages/HelpCenter')),
-  achievements: loadPage(() => import('../pages/Achievements')),
-  leaderboard: loadPage(() => import('../pages/Leaderboard')),
-  challenges: loadPage(() => import('../pages/Challenges')),
-  onboarding: loadPage(() => import('../pages/Onboarding')),
-  buddySeek: loadPage(() => import('../pages/BuddySeek')),
-  wall: loadPage(() => import('../pages/Wall')),
-  personProfile: loadPage(() => import('../pages/PersonProfile')),
+  home: loadPage('home', () => import('../pages/Home')),
+  notFound: loadPage('notFound', () => import('../pages/not-found')),
+  eventDetail: loadPage('eventDetail', () => import('../pages/EventDetail')),
+  plans: loadPage('plans', () => import('../pages/Plans')),
+  trustCenter: loadPage('trustCenter', () => import('../pages/TrustCenter')),
+  profile: loadPage('profile', () => import('../pages/Profile')),
+  adminDashboard: loadPage('adminDashboard', () => import('../pages/AdminDashboard')),
+  organizerDashboard: loadPage('organizerDashboard', () => import('../pages/OrganizerDashboard')),
+  joinGroupFlow: loadPage('joinGroupFlow', () => import('../components/groups/JoinGroupFlow')),
+  groupChat: loadPage('groupChat', () => import('../pages/GroupChat')),
+  organizerProfile: loadPage('organizerProfile', () => import('../pages/OrganizerProfile')),
+  notifications: loadPage('notifications', () => import('../pages/Notifications')),
+  categories: loadPage('categories', () => import('../pages/Categories')),
+  nearbyGroups: loadPage('nearbyGroups', () => import('../pages/NearbyGroups')),
+  history: loadPage('history', () => import('../pages/History')),
+  savedEvents: loadPage('savedEvents', () => import('../pages/SavedEvents')),
+  reportIssue: loadPage('reportIssue', () => import('../pages/ReportIssue')),
+  postEventFeedback: loadPage('postEventFeedback', () => import('../pages/PostEventFeedback')),
+  login: loadPage('login', () => import('../pages/Login')),
+  myCalendar: loadPage('myCalendar', () => import('../pages/MyCalendar')),
+  myConnections: loadPage('myConnections', () => import('../pages/MyConnections')),
+  inbox: loadPage('inbox', () => import('../pages/Inbox')),
+  createEventFlow: loadPage('createEventFlow', () => import('../pages/CreateEventFlow')),
+  wallet: loadPage('wallet', () => import('../pages/Wallet')),
+  verificationCenter: loadPage('verificationCenter', () => import('../pages/VerificationCenter')),
+  settingsAndPrivacy: loadPage('settingsAndPrivacy', () => import('../pages/SettingsAndPrivacy')),
+  helpCenter: loadPage('helpCenter', () => import('../pages/HelpCenter')),
+  achievements: loadPage('achievements', () => import('../pages/Achievements')),
+  leaderboard: loadPage('leaderboard', () => import('../pages/Leaderboard')),
+  challenges: loadPage('challenges', () => import('../pages/Challenges')),
+  onboarding: loadPage('onboarding', () => import('../pages/Onboarding')),
+  buddySeek: loadPage('buddySeek', () => import('../pages/BuddySeek')),
+  wall: loadPage('wall', () => import('../pages/Wall')),
+  personProfile: loadPage('personProfile', () => import('../pages/PersonProfile')),
   // Φ27 — outings
-  ourNight: loadPage(() => import('../pages/OurNight')),
-  collections: loadPage(() => import('../pages/Collections')),
-  tags: loadPage(() => import('../pages/Tags')),
-  invitePublic: loadPage(() => import('../pages/InvitePublic')),
-  inviteReply: loadPage(() => import('../pages/InviteReply')),
-  venueHold: loadPage(() => import('../pages/VenueHold')),
-  organizerEmbed: loadPage(() => import('../pages/OrganizerEmbed')),
+  ourNight: loadPage('ourNight', () => import('../pages/OurNight')),
+  collections: loadPage('collections', () => import('../pages/Collections')),
+  tags: loadPage('tags', () => import('../pages/Tags')),
+  invitePublic: loadPage('invitePublic', () => import('../pages/InvitePublic')),
+  inviteReply: loadPage('inviteReply', () => import('../pages/InviteReply')),
+  venueHold: loadPage('venueHold', () => import('../pages/VenueHold')),
+  organizerEmbed: loadPage('organizerEmbed', () => import('../pages/OrganizerEmbed')),
 } as const;
 
 export type RouteKey = keyof typeof routeLoaders;
@@ -144,7 +160,9 @@ export function prefetchPath(path: string): Promise<unknown> {
   if (!key) return Promise.resolve();
   const existing = started.get(key);
   if (existing) return existing;
-  const pending = routeLoaders[key]().catch(() => { started.delete(key); });
+  const pending = routeLoaders[key]({ reloadOnExhausted: false }).catch(() => {
+    started.delete(key);
+  });
   started.set(key, pending);
   return pending;
 }
