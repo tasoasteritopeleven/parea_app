@@ -119,6 +119,8 @@ describe('Modal keyboard with the overlay stack', () => {
     const classes = panel.className.split(/\s+/);
     expect(classes).toContain('p-0');
     expect(classes).toContain('overflow-y-auto');
+    expect(classes).toContain('overscroll-contain');
+    expect(classes).toContain('min-h-0');
     expect(classes).not.toContain('overflow-hidden');
     flushSync(() => root.unmount());
     container.remove();

@@ -50,4 +50,14 @@ describe('EventConditionsDeck inert panes', () => {
     expect(after[1].hasAttribute('inert')).toBe(false);
     unmount();
   });
+
+  it('does not pin vertical pans to the overflow-hidden swipe viewport', () => {
+    const { unmount } = mount(<EventConditionsDeck event={outdoor} imageDepth="full" />);
+    const viewport = document.querySelector('[data-conditions-swipe-viewport]') as HTMLElement;
+    expect(viewport).toBeTruthy();
+    const classes = viewport.className.split(/\s+/);
+    expect(classes).toContain('overflow-hidden');
+    expect(classes).not.toContain('touch-pan-y');
+    unmount();
+  });
 });

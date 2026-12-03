@@ -1472,3 +1472,139 @@ time, [data-numeric], .tabular-nums { font-variant-numeric: tabular-nums; }
   color: #171614;
   text-shadow: none;
 }
+
+/* Photo-sheet scroller: iOS nested overflow + no scroll chaining to the page. */
+[data-modal-panel] {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+/*
+ * Status hues (amber/orange/emerald/rose/sky/accent) are hardcoded Tailwind
+ * utilities, not --color-ink. On a sampled dark cover they stay dark-700
+ * because `dark:` only follows the app theme — bump them to light-on-dark
+ * so scores, chips, percentages and icons stay WCAG-readable. Light covers
+ * get the inverse (deep hues) so yellow-500 never sits on a pale sky.
+ */
+[data-cover-tone='dark'][data-image-depth='full'],
+[data-hero-cover-tone='dark'],
+[data-modal-panel][data-cover-tone='dark'] {
+  --cover-status-amber: #ffe08a;
+  --cover-status-orange: #ffc078;
+  --cover-status-emerald: #a7f3d0;
+  --cover-status-rose: #fda4af;
+  --cover-status-sky: #bae6fd;
+  --cover-status-indigo: #c7d2fe;
+  /* Mint/cyan/teal fail on this street cover — fall back to white, not a mid mint. */
+  --cover-status-accent: #ffffff;
+  --color-accent-soft: rgb(8 47 48 / 0.82);
+}
+
+[data-cover-tone='light'][data-image-depth='full'],
+[data-hero-cover-tone='light'],
+[data-modal-panel][data-cover-tone='light'] {
+  --cover-status-amber: #b45309;
+  --cover-status-orange: #c2410c;
+  --cover-status-emerald: #047857;
+  --cover-status-rose: #be123c;
+  --cover-status-sky: #0369a1;
+  --cover-status-indigo: #4338ca;
+  --cover-status-accent: var(--color-accent-strong);
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-amber-400, .text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800),
+[data-hero-cover-tone='dark'] :is(.text-amber-400, .text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-amber-400, .text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800),
+[data-cover-tone='light'][data-image-depth='full'] :is(.text-amber-400, .text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800),
+[data-hero-cover-tone='light'] :is(.text-amber-400, .text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800),
+[data-modal-panel][data-cover-tone='light'] :is(.text-amber-400, .text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800) {
+  color: var(--cover-status-amber) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-orange-400, .text-orange-500, .text-orange-600),
+[data-hero-cover-tone='dark'] :is(.text-orange-400, .text-orange-500, .text-orange-600),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-orange-400, .text-orange-500, .text-orange-600),
+[data-cover-tone='light'][data-image-depth='full'] :is(.text-orange-400, .text-orange-500, .text-orange-600),
+[data-hero-cover-tone='light'] :is(.text-orange-400, .text-orange-500, .text-orange-600),
+[data-modal-panel][data-cover-tone='light'] :is(.text-orange-400, .text-orange-500, .text-orange-600) {
+  color: var(--cover-status-orange) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-emerald-400, .text-emerald-500, .text-emerald-600, .text-emerald-700),
+[data-hero-cover-tone='dark'] :is(.text-emerald-400, .text-emerald-500, .text-emerald-600, .text-emerald-700),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-emerald-400, .text-emerald-500, .text-emerald-600, .text-emerald-700),
+[data-cover-tone='light'][data-image-depth='full'] :is(.text-emerald-400, .text-emerald-500, .text-emerald-600, .text-emerald-700),
+[data-hero-cover-tone='light'] :is(.text-emerald-400, .text-emerald-500, .text-emerald-600, .text-emerald-700),
+[data-modal-panel][data-cover-tone='light'] :is(.text-emerald-400, .text-emerald-500, .text-emerald-600, .text-emerald-700) {
+  color: var(--cover-status-emerald) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-rose-300, .text-rose-400, .text-rose-500, .text-rose-600, .text-rose-700, .text-rose-800),
+[data-hero-cover-tone='dark'] :is(.text-rose-300, .text-rose-400, .text-rose-500, .text-rose-600, .text-rose-700, .text-rose-800),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-rose-300, .text-rose-400, .text-rose-500, .text-rose-600, .text-rose-700, .text-rose-800),
+[data-cover-tone='light'][data-image-depth='full'] :is(.text-rose-300, .text-rose-400, .text-rose-500, .text-rose-600, .text-rose-700, .text-rose-800),
+[data-hero-cover-tone='light'] :is(.text-rose-300, .text-rose-400, .text-rose-500, .text-rose-600, .text-rose-700, .text-rose-800),
+[data-modal-panel][data-cover-tone='light'] :is(.text-rose-300, .text-rose-400, .text-rose-500, .text-rose-600, .text-rose-700, .text-rose-800) {
+  color: var(--cover-status-rose) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-sky-300, .text-sky-400, .text-sky-500, .text-sky-600, .text-sky-700),
+[data-hero-cover-tone='dark'] :is(.text-sky-300, .text-sky-400, .text-sky-500, .text-sky-600, .text-sky-700),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-sky-300, .text-sky-400, .text-sky-500, .text-sky-600, .text-sky-700),
+[data-cover-tone='light'][data-image-depth='full'] :is(.text-sky-300, .text-sky-400, .text-sky-500, .text-sky-600, .text-sky-700),
+[data-hero-cover-tone='light'] :is(.text-sky-300, .text-sky-400, .text-sky-500, .text-sky-600, .text-sky-700),
+[data-modal-panel][data-cover-tone='light'] :is(.text-sky-300, .text-sky-400, .text-sky-500, .text-sky-600, .text-sky-700) {
+  color: var(--cover-status-sky) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-indigo-400, .text-indigo-500),
+[data-hero-cover-tone='dark'] :is(.text-indigo-400, .text-indigo-500),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-indigo-400, .text-indigo-500),
+[data-cover-tone='light'][data-image-depth='full'] :is(.text-indigo-400, .text-indigo-500),
+[data-hero-cover-tone='light'] :is(.text-indigo-400, .text-indigo-500),
+[data-modal-panel][data-cover-tone='light'] :is(.text-indigo-400, .text-indigo-500) {
+  color: var(--cover-status-indigo) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-accent-strong, .text-accent-strong\/85, .text-accent),
+[data-hero-cover-tone='dark'] :is(.text-accent-strong, .text-accent-strong\/85, .text-accent),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-accent-strong, .text-accent-strong\/85, .text-accent),
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-teal-400, .text-teal-500, .text-teal-600, .text-teal-700, .text-cyan-400, .text-cyan-500, .text-cyan-600, .text-cyan-700),
+[data-hero-cover-tone='dark'] :is(.text-teal-400, .text-teal-500, .text-teal-600, .text-teal-700, .text-cyan-400, .text-cyan-500, .text-cyan-600, .text-cyan-700),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-teal-400, .text-teal-500, .text-teal-600, .text-teal-700, .text-cyan-400, .text-cyan-500, .text-cyan-600, .text-cyan-700) {
+  color: var(--cover-status-accent) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] .bg-accent-soft,
+[data-hero-cover-tone='dark'] .bg-accent-soft,
+[data-modal-panel][data-cover-tone='dark'] .bg-accent-soft {
+  background-color: var(--color-accent-soft) !important;
+  color: #fff !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.stroke-amber-500, .stroke-amber-400),
+[data-hero-cover-tone='dark'] :is(.stroke-amber-500, .stroke-amber-400),
+[data-modal-panel][data-cover-tone='dark'] :is(.stroke-amber-500, .stroke-amber-400),
+[data-cover-tone='light'][data-image-depth='full'] :is(.stroke-amber-500, .stroke-amber-400),
+[data-hero-cover-tone='light'] :is(.stroke-amber-500, .stroke-amber-400),
+[data-modal-panel][data-cover-tone='light'] :is(.stroke-amber-500, .stroke-amber-400) {
+  stroke: var(--cover-status-amber) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.stroke-emerald-500, .stroke-emerald-400),
+[data-hero-cover-tone='dark'] :is(.stroke-emerald-500, .stroke-emerald-400),
+[data-modal-panel][data-cover-tone='dark'] :is(.stroke-emerald-500, .stroke-emerald-400),
+[data-cover-tone='light'][data-image-depth='full'] :is(.stroke-emerald-500, .stroke-emerald-400),
+[data-hero-cover-tone='light'] :is(.stroke-emerald-500, .stroke-emerald-400),
+[data-modal-panel][data-cover-tone='light'] :is(.stroke-emerald-500, .stroke-emerald-400) {
+  stroke: var(--cover-status-emerald) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.stroke-rose-500, .stroke-rose-400),
+[data-hero-cover-tone='dark'] :is(.stroke-rose-500, .stroke-rose-400),
+[data-modal-panel][data-cover-tone='dark'] :is(.stroke-rose-500, .stroke-rose-400),
+[data-cover-tone='light'][data-image-depth='full'] :is(.stroke-rose-500, .stroke-rose-400),
+[data-hero-cover-tone='light'] :is(.stroke-rose-500, .stroke-rose-400),
+[data-modal-panel][data-cover-tone='light'] :is(.stroke-rose-500, .stroke-rose-400) {
+  stroke: var(--cover-status-rose) !important;
+}

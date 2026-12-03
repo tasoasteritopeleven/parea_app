@@ -713,32 +713,32 @@ export function EventConditionsExtendedPanel({
                       className={cn(
                         'flex min-w-[4.4rem] flex-1 snap-start flex-col items-center justify-between gap-1 rounded-xl border px-2 py-2 text-center tabular-nums transition-colors',
                         isStartHour
-                          ? 'border-accent/60 bg-accent-soft text-accent-strong shadow-soft'
+                          ? 'border-accent/60 bg-accent-soft text-ink shadow-soft'
                           : 'border-border/60 bg-surface-raised text-ink',
                       )}
                     >
                       <span
                         className={cn(
                           'text-2xs font-semibold leading-none',
-                          isStartHour ? 'text-accent-strong' : 'text-ink-muted',
+                          isStartHour ? 'text-ink' : 'text-ink-muted',
                         )}
                       >
                         {isStartHour ? t('Έναρξη', 'Start') : h.time.slice(11, 16)}
                       </span>
                       {isStartHour && (
-                        <span className="text-2xs font-medium leading-none text-accent-strong/85">
+                        <span className="text-2xs font-medium leading-none text-ink">
                           {h.time.slice(11, 16)}
                         </span>
                       )}
                       <WeatherIcon kind={k} isDay={h.isDay} className="my-0.5 h-4 w-4" />
-                      <span className="text-sm font-bold leading-none">{h.tempC}°</span>
+                      <span className="text-sm font-bold leading-none text-ink">{h.tempC}°</span>
                       <span
                         className={cn(
                           'inline-flex items-center gap-0.5 text-2xs font-medium leading-none',
                           h.rainChance >= 35
                             ? 'text-sky-700 dark:text-sky-300'
                             : isStartHour
-                              ? 'text-accent-strong/85'
+                              ? 'text-ink'
                               : 'text-ink-muted',
                         )}
                       >

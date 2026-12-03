@@ -75,8 +75,15 @@ describe('«Πριν πας» photo sheet', () => {
     const classes = panel.className.split(/\s+/);
     expect(classes).toContain('p-0');
     expect(classes).toContain('overflow-y-auto');
+    expect(classes).toContain('overscroll-contain');
+    expect(classes).toContain('min-h-0');
     expect(classes).not.toContain('overflow-hidden');
     expect(classes).toContain('max-h-[90vh]');
+
+    const swipeViewport = panel.querySelector('[data-conditions-swipe-viewport]') as HTMLElement;
+    expect(swipeViewport).toBeTruthy();
+    expect(swipeViewport.className.split(/\s+/)).not.toContain('touch-pan-y');
+    expect(swipeViewport.className.split(/\s+/)).toContain('overflow-hidden');
 
     const extendedTab = Array.from(panel.querySelectorAll('[role="tab"]')).find(
       (tab) => tab.getAttribute('aria-selected') === 'false',

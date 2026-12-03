@@ -114,14 +114,17 @@ export function EventConditionsDeck({
           g.axis = 'horizontal';
           setIsDragging(true);
         } else {
+          // Vertical pans belong to the modal scroller. Ignore the rest of
+          // this gesture so we never call preventDefault on a phone swipe.
           g.axis = 'vertical';
+          g.ignored = true;
           return;
         }
       }
 
       if (g.axis !== 'horizontal') return;
 
-      // Prevent vertical scroll / browser edge swipe from hijacking horizontal deck swipe
+      // Mouse only — touchmove stays passive so iOS can scroll the modal.
       preventDefault?.();
 
       const currentPane = activePaneRef.current;
@@ -170,9 +173,9 @@ export function EventConditionsDeck({
     const onTouchMove = (e: TouchEvent) => {
       if (e.touches.length !== 1) return;
       const touch = e.touches[0];
-      move(touch.clientX, touch.clientY, () => {
-        if (e.cancelable) e.preventDefault();
-      });
+      // Passive: a non-passive listener on this overflow-hidden viewport
+      // blocks ancestor scrolling on iOS even when we skip preventDefault.
+      move(touch.clientX, touch.clientY);
     };
 
     const onTouchEnd = () => finish();
@@ -196,7 +199,7 @@ export function EventConditionsDeck({
     };
 
     viewport.addEventListener('touchstart', onTouchStart, { passive: true });
-    viewport.addEventListener('touchmove', onTouchMove, { passive: false });
+    viewport.addEventListener('touchmove', onTouchMove, { passive: true });
     viewport.addEventListener('touchend', onTouchEnd, { passive: true });
     viewport.addEventListener('touchcancel', onTouchEnd, { passive: true });
     viewport.addEventListener('mousedown', onMouseDown);
@@ -301,7 +304,8 @@ export function EventConditionsDeck({
         {/* Horizontal swipe viewport */}
         <div
           ref={viewportRef}
-          className={cn('overflow-hidden touch-pan-y', isDragging && 'select-none')}
+          data-conditions-swipe-viewport=""
+          className={cn('overflow-hidden', isDragging && 'select-none')}
         >
           <div
             className={cn(

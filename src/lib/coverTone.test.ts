@@ -1,5 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { lumaToCoverTone, toneFromRgba } from './coverTone';
+
+const indexCss = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '../index.css'),
+  'utf8',
+);
 
 describe('coverTone', () => {
   it('classifies dark photos for white type and light photos for dark type', () => {
@@ -27,5 +35,16 @@ describe('coverTone', () => {
       i % 4 === 3 ? 255 : 250,
     );
     expect(toneFromRgba(allBright, width, height)).toBe('light');
+  });
+
+  it('remaps status hues on sampled covers so amber labels stay readable', () => {
+    expect(indexCss).toContain('--cover-status-amber: #ffe08a');
+    expect(indexCss).toContain('--cover-status-orange: #ffc078');
+    expect(indexCss).toContain('--cover-status-emerald: #a7f3d0');
+    expect(indexCss).toContain('--cover-status-accent: #ffffff');
+    expect(indexCss).toContain('.text-amber-700');
+    expect(indexCss).toContain('.stroke-amber-500');
+    expect(indexCss).toContain('.text-teal-500');
+    expect(indexCss).toContain('.bg-accent-soft');
   });
 });
