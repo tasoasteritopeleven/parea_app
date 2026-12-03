@@ -8,7 +8,7 @@ import { useHomeEventFeed } from './useHomeEventFeed';
 import { useHomeScrollToFilters } from './useHomeScrollToFilters';
 import { useStoryEvents } from './useStoryEvents';
 import { getDefaultHomeSearchSuggestions } from '../lib/homeSearchSuggestions';
-import { suggestHomeEvents } from '../lib/homeEventAutocomplete';
+import { resolveHomeHeroEvent, suggestHomeEvents } from '../lib/homeEventAutocomplete';
 import { useLanguage } from '../lib/i18n';
 import type { Event } from '../types';
 import { DESKTOP_DOCK_QUERY, useMediaQuery } from './useMediaQuery';
@@ -27,7 +27,7 @@ export function useHomePageController() {
   const { t, language } = useLanguage();
   const [feedType, setFeedType] = useState<'For You' | 'Discover'>('For You');
   const [showSearchSuggestions, setShowSearchSuggestions] = useState(false);
-  const [heroEvent, setHeroEvent] = useState<Event | null>(null);
+  const [heroEventId, setHeroEventId] = useState<string | null>(null);
   const [conditionsOpen, setConditionsOpen] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
@@ -55,6 +55,17 @@ export function useHomePageController() {
   });
 
   const { searchQuery, handleSearchChange, initialSearch, sortedEvents, clearAllFilters, isLoading, schedule } = feed;
+  const heroEvent = useMemo(
+    () => resolveHomeHeroEvent(catalogEvents, heroEventId),
+    [catalogEvents, heroEventId],
+  );
+
+  useEffect(() => {
+    if (!heroEventId) return;
+    if (heroEvent) return;
+    setHeroEventId(null);
+    setConditionsOpen(false);
+  }, [heroEventId, heroEvent]);
 
   const hidePast = Boolean(searchQuery.trim());
   const buckets = useMemo(
@@ -136,17 +147,31 @@ export function useHomePageController() {
 
   const searchSuggestions = getDefaultHomeSearchSuggestions(t);
   const eventMatches = useMemo(
-    () => suggestHomeEvents(catalogEvents, searchQuery, language),
-    [catalogEvents, searchQuery, language],
+    () => suggestHomeEvents(catalogEvents, searchQuery, language, { includePast: showPast }),
+    [catalogEvents, searchQuery, language, showPast],
   );
   const pickHeroEvent = useCallback(
     (event: Event) => {
-      setHeroEvent(event);
+      setHeroEventId(event.id);
       setConditionsOpen(true);
       setShowSearchSuggestions(false);
       addRecentSearch(event.title);
     },
     [addRecentSearch],
+  );
+  const handleHeroSearchInput = useCallback(
+    (value: string) => {
+      handleSearchChange(value);
+      setShowSearchSuggestions(true);
+    },
+    [handleSearchChange],
+  );
+  const pickSearchSuggestion = useCallback(
+    (value: string) => {
+      handleSearchChange(value);
+      setShowSearchSuggestions(false);
+    },
+    [handleSearchChange],
   );
 
   const handleClearAll = () => {
@@ -217,10 +242,12 @@ export function useHomePageController() {
     handleClearAll,
     searchQuery,
     handleSearchChange,
+    handleHeroSearchInput,
+    pickSearchSuggestion,
     eventMatches,
     heroEvent,
     pickHeroEvent,
-    conditionsOpen,
+    conditionsOpen: conditionsOpen && Boolean(heroEvent),
     closeConditions: () => setConditionsOpen(false),
   };
 }

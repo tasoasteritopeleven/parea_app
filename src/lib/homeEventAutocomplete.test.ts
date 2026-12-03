@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { suggestHomeEvents } from './homeEventAutocomplete';
+import { eventOccursAt } from './eventDisplay';
+import { resolveHomeHeroEvent, suggestHomeEvents } from './homeEventAutocomplete';
+import { suggestSlots } from './conditions/reschedule';
 import type { Event } from '../types';
 
 function event(partial: Partial<Event> & Pick<Event, 'id' | 'title'>): Event {
@@ -40,5 +42,44 @@ describe('suggestHomeEvents', () => {
 
   it('returns nothing for an empty query', () => {
     expect(suggestHomeEvents(catalog, '  ', 'el')).toEqual([]);
+  });
+
+  it('excludes past events before ranking unless the past toggle is on', () => {
+    const now = new Date('2026-12-03T12:00:00');
+    const past = event({ id: 'old', title: 'Release yesterday', date: '2026-12-01', time: '10:00' });
+    const upcoming = event({ id: 'soon', title: 'Release later', date: '2026-12-20', time: '21:00' });
+    const fillers = Array.from({ length: 8 }, (_, i) =>
+      event({ id: `old-${i}`, title: `Release filler ${i}`, date: '2026-11-01', time: '18:00' }),
+    );
+    expect(
+      suggestHomeEvents([past, ...fillers, upcoming], 'release', 'en', { now }).map((e) => e.id),
+    ).toEqual(['soon']);
+    expect(
+      suggestHomeEvents([past, upcoming], 'release', 'en', { now, includePast: true }).map((e) => e.id),
+    ).toEqual(['soon', 'old']);
+  });
+
+  it('resolves the selected Home event from the live catalog', () => {
+    const friday = event({ id: 'e1', title: 'Gig', date: '2026-12-04', time: '21:00' });
+    const sunday = { ...friday, date: '2026-12-06', time: '21:00' };
+    expect(resolveHomeHeroEvent([friday], 'e1')?.date).toBe('2026-12-04');
+    expect(resolveHomeHeroEvent([sunday], 'e1')).toMatchObject({ date: '2026-12-06', time: '21:00' });
+    expect(resolveHomeHeroEvent([sunday], 'gone')).toBeNull();
+
+    const now = new Date('2026-12-01T12:00:00');
+    const slotInput = (start: Date) => ({
+      start,
+      durationHours: 2,
+      setting: 'indoor' as const,
+      forecast: null,
+      people: [] as (string[] | undefined)[],
+      busy: [],
+      now,
+    });
+    const staleStarts = suggestSlots(slotInput(eventOccursAt(friday))).map((s) => s.start.toISOString());
+    const liveStarts = suggestSlots(slotInput(eventOccursAt(sunday))).map((s) => s.start.toISOString());
+    expect(staleStarts).toContain(eventOccursAt(sunday).toISOString());
+    expect(liveStarts).not.toContain(eventOccursAt(sunday).toISOString());
+    expect(liveStarts).not.toContain(eventOccursAt(friday).toISOString());
   });
 });

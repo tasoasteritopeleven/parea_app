@@ -1,11 +1,23 @@
 import { matchesEventQuery } from './categoryFilters';
-import { locationMatchesQuery } from './eventDisplay';
+import { isEventPast, isLiveCatalogEvent, locationMatchesQuery } from './eventDisplay';
 import { foldSearchText } from './greekText';
 import type { Language } from './i18n';
 import type { Event } from '../types';
 
-function isLive(event: Event): boolean {
-  return event.status !== 'cancelled' && event.status !== 'archived';
+export type SuggestHomeEventsOptions = {
+  limit?: number;
+  now?: Date;
+  /** When false (Home’s default while searching), skip completed dates before ranking. */
+  includePast?: boolean;
+};
+
+/** Live catalog row for the greeting-widget selection, or null if the id is gone. */
+export function resolveHomeHeroEvent(
+  events: readonly Event[],
+  id: string | null | undefined,
+): Event | null {
+  if (!id) return null;
+  return events.find((event) => event.id === id) ?? null;
 }
 
 /** Ranked event hits for the home greeting-widget search. */
@@ -13,14 +25,19 @@ export function suggestHomeEvents(
   events: readonly Event[],
   query: string,
   language: Language,
-  limit = 8,
+  options: SuggestHomeEventsOptions | number = {},
 ): Event[] {
+  const opts: SuggestHomeEventsOptions = typeof options === 'number' ? { limit: options } : options;
+  const limit = opts.limit ?? 8;
+  const includePast = opts.includePast ?? false;
+  const now = opts.now;
   const q = foldSearchText(query);
   if (!q) return [];
 
   const scored: { event: Event; score: number }[] = [];
   for (const event of events) {
-    if (!isLive(event)) continue;
+    if (!isLiveCatalogEvent(event)) continue;
+    if (!includePast && isEventPast(event, now)) continue;
     const title = foldSearchText(event.title);
     const titleHit = title.includes(q);
     const locHit = locationMatchesQuery(event.locationArea, query, language);

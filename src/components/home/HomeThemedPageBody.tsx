@@ -60,7 +60,8 @@ export default function HomeThemedPageBody({ variant }: { variant: HomeThemedVar
     searchSuggestions,
     handleClearAll,
     searchQuery,
-    handleSearchChange,
+    handleHeroSearchInput,
+    pickSearchSuggestion,
     eventMatches,
     heroEvent,
     pickHeroEvent,
@@ -105,15 +106,12 @@ export default function HomeThemedPageBody({ variant }: { variant: HomeThemedVar
         greeting={greeting}
         motivation={motivation}
         searchQuery={searchQuery}
-        onSearchChange={handleSearchChange}
+        onSearchChange={handleHeroSearchInput}
         searchRef={searchRef}
         showSearchSuggestions={showSearchSuggestions}
         onSearchFocus={() => setShowSearchSuggestions(true)}
         searchSuggestions={searchSuggestions}
-        onPickSuggestion={(s) => {
-          handleSearchChange(s);
-          setShowSearchSuggestions(false);
-        }}
+        onPickSuggestion={pickSearchSuggestion}
         selectedEvent={heroEvent}
         eventMatches={eventMatches}
         onPickEvent={pickHeroEvent}
@@ -121,15 +119,12 @@ export default function HomeThemedPageBody({ variant }: { variant: HomeThemedVar
           <HomeRichHero
             tokens={tok}
             searchQuery={searchQuery}
-            onSearchChange={handleSearchChange}
+            onSearchChange={handleHeroSearchInput}
             searchRef={searchRef}
             showSearchSuggestions={showSearchSuggestions}
             onSearchFocus={() => setShowSearchSuggestions(true)}
             searchSuggestions={searchSuggestions}
-            onPickSuggestion={(s) => {
-              handleSearchChange(s);
-              setShowSearchSuggestions(false);
-            }}
+            onPickSuggestion={pickSearchSuggestion}
             selectedEvent={heroEvent}
             eventMatches={eventMatches}
             onPickEvent={pickHeroEvent}

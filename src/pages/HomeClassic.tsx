@@ -63,7 +63,8 @@ export default function HomeClassic() {
     searchSuggestions,
     handleClearAll,
     searchQuery,
-    handleSearchChange,
+    handleHeroSearchInput,
+    pickSearchSuggestion,
     eventMatches,
     heroEvent,
     pickHeroEvent,
@@ -110,7 +111,7 @@ export default function HomeClassic() {
         greeting={getTimeGreeting(currentUser?.name?.split(' ')[0] || t('φίλε', 'there'), t)}
         motivation={getMotivation(t)}
         searchQuery={searchQuery}
-        onSearchChange={handleSearchChange}
+        onSearchChange={handleHeroSearchInput}
         searchRef={searchRef}
         showSearchSuggestions={showSearchSuggestions}
         onSearchFocus={() => setShowSearchSuggestions(true)}
@@ -118,10 +119,7 @@ export default function HomeClassic() {
         searchDropdown={
           <HomeSearchDropdown
             popularSuggestions={searchSuggestions}
-            onPick={(s) => {
-              handleSearchChange(s);
-              setShowSearchSuggestions(false);
-            }}
+            onPick={pickSearchSuggestion}
             show={showSearchSuggestions}
             searchQuery={searchQuery}
             eventMatches={eventMatches}
