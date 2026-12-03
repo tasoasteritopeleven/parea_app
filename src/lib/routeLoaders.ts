@@ -2,28 +2,37 @@
  * One loader per lazy page. App.tsx builds React.lazy() from these and the
  * prefetcher reuses them, so a prefetched page opens without waiting.
  */
-export function isRetryableImportError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i.test(
-    msg,
-  );
-}
+import {
+  clearRouteImportReloadGuard,
+  isRetryableImportError,
+  recoverFromFailedRouteImport,
+} from './retryableImport';
+
+export { isRetryableImportError } from './retryableImport';
 
 /** Cloudflare / Vite HMR can drop the first fetch of a lazy page; retry before React.lazy caches the rejection. */
 export async function retryDynamicImport<T>(
   loader: () => Promise<T>,
   delaysMs: readonly number[] = [200, 800],
+  recover: (err: unknown) => boolean = recoverFromFailedRouteImport,
 ): Promise<T> {
   let last: unknown;
   for (let attempt = 0; attempt <= delaysMs.length; attempt += 1) {
     try {
-      return await loader();
+      const mod = await loader();
+      clearRouteImportReloadGuard();
+      return mod;
     } catch (err) {
       last = err;
-      if (!isRetryableImportError(err) || attempt === delaysMs.length) throw err;
+      if (!isRetryableImportError(err)) throw err;
+      if (attempt === delaysMs.length) {
+        recover(err);
+        throw err;
+      }
       await new Promise((resolve) => setTimeout(resolve, delaysMs[attempt]));
     }
   }
+  recover(last);
   throw last;
 }
 

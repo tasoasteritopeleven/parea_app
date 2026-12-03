@@ -104,8 +104,19 @@ describe('retryDynamicImport', () => {
 
   it('does not retry unrelated errors', async () => {
     const { retryDynamicImport } = await import('./routeLoaders');
+    const recover = vi.fn();
     const loader = vi.fn().mockRejectedValue(new Error('syntax'));
-    await expect(retryDynamicImport(loader, [200])).rejects.toThrow('syntax');
+    await expect(retryDynamicImport(loader, [200], recover)).rejects.toThrow('syntax');
     expect(loader).toHaveBeenCalledOnce();
+    expect(recover).not.toHaveBeenCalled();
+  });
+
+  it('asks for a one-time document reload after Safari import failures are exhausted', async () => {
+    const { retryDynamicImport } = await import('./routeLoaders');
+    const recover = vi.fn().mockReturnValue(true);
+    const loader = vi.fn().mockRejectedValue(new TypeError('Importing a module script failed.'));
+    await expect(retryDynamicImport(loader, [], recover)).rejects.toThrow(/Importing a module script failed/);
+    expect(loader).toHaveBeenCalledOnce();
+    expect(recover).toHaveBeenCalledOnce();
   });
 });
