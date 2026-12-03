@@ -1439,3 +1439,36 @@ time, [data-numeric], .tabular-nums { font-variant-numeric: tabular-nums; }
     inset: -6px 0;
   }
 }
+
+/*
+ * Sampled cover tone on the greeting widget and «Πριν πας» sheet.
+ * Dark photos flip ink/surface tokens so title, body, chips and buttons go
+ * light; light photos keep dark type.
+ */
+[data-cover-tone='dark'][data-image-depth='full'],
+[data-hero-cover-tone='dark'],
+[data-modal-panel][data-cover-tone='dark'] {
+  --color-ink: #ffffff;
+  --color-ink-muted: rgb(255 255 255 / 0.84);
+  --color-ink-faint: rgb(255 255 255 / 0.72);
+  --color-surface: rgb(0 0 0 / 0.38);
+  --color-surface-raised: rgb(255 255 255 / 0.16);
+  --color-border: rgb(255 255 255 / 0.38);
+  --color-border-strong: rgb(255 255 255 / 0.55);
+  color: #fff;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.72);
+}
+
+[data-cover-tone='light'][data-image-depth='full'],
+[data-hero-cover-tone='light'],
+[data-modal-panel][data-cover-tone='light'] {
+  --color-ink: #171614;
+  --color-ink-muted: rgb(38 42 51 / 0.88);
+  --color-ink-faint: rgb(38 42 51 / 0.72);
+  --color-surface: rgb(255 255 255 / 0.62);
+  --color-surface-raised: rgb(255 255 255 / 0.78);
+  --color-border: rgb(23 22 20 / 0.22);
+  --color-border-strong: rgb(23 22 20 / 0.34);
+  color: #171614;
+  text-shadow: none;
+}

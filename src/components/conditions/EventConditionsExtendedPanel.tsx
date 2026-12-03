@@ -53,6 +53,7 @@ import {
   trafficWindowPoints,
 } from '../../lib/conditions/readiness';
 import { useForecast, useMyLocation, useTravelTime } from '../../hooks/useConditions';
+import type { CoverTone } from '../../lib/coverTone';
 import type { Event } from '../../types';
 import { WeatherIcon } from './WeatherIcon';
 
@@ -155,10 +156,12 @@ export function EventConditionsExtendedPanel({
   event,
   compact = false,
   onPhotoFooter = false,
+  coverTone,
 }: {
   event: Event;
   compact?: boolean;
   onPhotoFooter?: boolean;
+  coverTone?: CoverTone;
 }) {
   const { t, language } = useLanguage();
   const me = useStore((s) => s.currentUser);
@@ -400,7 +403,7 @@ export function EventConditionsExtendedPanel({
         : t('Αυξημένος κίνδυνος', 'Elevated risk');
 
   return (
-    <div className="space-y-3" data-event-conditions-extended="">
+    <div className="space-y-3" data-event-conditions-extended="" data-cover-tone={coverTone}>
       {/* 1. Atmospheric Hero Readiness Card */}
       {cancelled ? (
         <div className="rounded-2xl border border-rose-500/30 bg-surface-raised/85 p-3.5 text-center shadow-soft backdrop-blur-md">
@@ -1050,7 +1053,9 @@ export function EventConditionsExtendedPanel({
         <p
           className={cn(
             'text-center text-2xs font-medium tabular-nums',
-            onPhotoFooter ? 'text-white/90 drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)]' : 'text-ink-muted',
+            onPhotoFooter || coverTone === 'dark'
+              ? 'text-white/90 drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)]'
+              : 'text-ink-muted',
           )}
         >
           {t('Open-Meteo · ενημέρωση', 'Open-Meteo · updated')} {hm(new Date(forecast.fetchedAt))}

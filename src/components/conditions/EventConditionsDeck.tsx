@@ -22,6 +22,8 @@ interface EventConditionsDeckProps {
   imageDepth?: EventCardImageDepth;
   /** Additional classes for the outer photo-backed deck card. */
   className?: string;
+  /** Extra top padding so overlay modal chrome does not cover the title. */
+  overlayChrome?: boolean;
 }
 
 const SWIPE_THRESHOLD_PX = 36;
@@ -53,6 +55,7 @@ export function EventConditionsDeck({
   footer,
   imageDepth,
   className,
+  overlayChrome = false,
 }: EventConditionsDeckProps) {
   const { t } = useLanguage();
   const { depth: storedDepth } = useDiscoverCardImageDepth();
@@ -62,6 +65,7 @@ export function EventConditionsDeck({
   const coverTone = useCoverTone(event);
   const lightCover = coverTone === 'light';
   const photoType = isFullBackdrop && !lightCover;
+  const sheetTone = isFullBackdrop ? coverTone : undefined;
 
   const [activePane, setActivePane] = useState<0 | 1>(0);
   const [dragOffset, setDragOffset] = useState(0);
@@ -233,7 +237,12 @@ export function EventConditionsDeck({
       {/* Real event cover photo fills the widget with no padded gap */}
       <ConditionsPhotoBackdrop event={event} depth={depth} grayscale={isCancelled} tone={coverTone} />
 
-      <div className="relative z-10 space-y-3 p-3.5 sm:p-4">
+      <div
+        className={cn(
+          'relative z-10 space-y-3',
+          overlayChrome ? 'px-3.5 pb-3.5 pt-14 sm:px-4 sm:pb-4 sm:pt-16' : 'p-3.5 sm:p-4',
+        )}
+      >
         {/* Header row floating cleanly over the top photo band */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
           {headerLeft ? (
@@ -313,7 +322,7 @@ export function EventConditionsDeck({
                 activePane !== 0 && !isDragging && 'h-0 overflow-hidden pointer-events-none',
               )}
             >
-              <EventConditionsPanel event={event} compact={compact} onPhotoFooter={photoType} />
+              <EventConditionsPanel event={event} compact={compact} onPhotoFooter={photoType} coverTone={sheetTone} />
             </div>
 
             {/* Slide 1: Εκτεταμένη μορφή */}
@@ -326,7 +335,7 @@ export function EventConditionsDeck({
                 activePane !== 1 && !isDragging && 'h-0 overflow-hidden pointer-events-none',
               )}
             >
-              <EventConditionsExtendedPanel event={event} compact={compact} onPhotoFooter={photoType} />
+              <EventConditionsExtendedPanel event={event} compact={compact} onPhotoFooter={photoType} coverTone={sheetTone} />
             </div>
           </div>
         </div>

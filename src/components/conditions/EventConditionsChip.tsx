@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CloudSun } from 'lucide-react';
 import { Modal } from '../common/Modal';
+import { useCoverTone } from '../../hooks/useCoverTone';
 import { useLanguage } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
 import { getEventDateRange } from '../../lib/eventCalendarExport';
@@ -100,12 +101,22 @@ export function EventConditionsPeek({
 }) {
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const coverTone = useCoverTone(event);
   return (
-    <Modal open={open} onClose={onClose} title={t('Πριν πας', 'Before you go')} size="lg">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={t('Πριν πας', 'Before you go')}
+      size="lg"
+      flush
+      coverTone={coverTone}
+    >
       <EventConditionsDeck
         event={event}
         compact
         imageDepth="full"
+        overlayChrome
+        className="rounded-none border-0 shadow-none"
         headerLeft={<p className="text-sm font-bold">{event.title}</p>}
         footer={
           <button

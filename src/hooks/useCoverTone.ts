@@ -15,18 +15,20 @@ export function useCoverTone(event: Pick<Event, 'id' | 'imageUrl' | 'kind' | 'ta
     let cancelled = false;
     const img = new Image();
     img.decoding = 'async';
+    img.crossOrigin = 'anonymous';
     img.onload = () => {
       try {
         const canvas = document.createElement('canvas');
-        canvas.width = 16;
-        canvas.height = 16;
+        const size = 32;
+        canvas.width = size;
+        canvas.height = size;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
           if (!cancelled) setTone('dark');
           return;
         }
-        ctx.drawImage(img, 0, 0, 16, 16);
-        const next = toneFromRgba(ctx.getImageData(0, 0, 16, 16).data);
+        ctx.drawImage(img, 0, 0, size, size);
+        const next = toneFromRgba(ctx.getImageData(0, 0, size, size).data, size, size);
         if (!cancelled) setTone(next);
       } catch {
         if (!cancelled) setTone('dark');

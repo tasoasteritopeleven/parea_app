@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useLanguage } from '../../lib/i18n';
 import { useOverlayBehavior } from '../../hooks/useOverlayBehavior';
+import type { CoverTone } from '../../lib/coverTone';
 
 interface ModalProps {
   open: boolean;
@@ -17,6 +18,9 @@ interface ModalProps {
   closeOnScrim?: boolean;
   labelledBy?: string;
   aboveChat?: boolean;
+  /** Photo-backed sheets: no inset padding; chrome overlays the cover. */
+  flush?: boolean;
+  coverTone?: CoverTone;
 }
 
 const SIZE_CLASSES: Record<NonNullable<ModalProps['size']>, string> = {
@@ -42,6 +46,8 @@ export function Modal({
   closeOnScrim = true,
   labelledBy,
   aboveChat = false,
+  flush = false,
+  coverTone,
 }: ModalProps) {
   const { t } = useLanguage();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -75,15 +81,22 @@ export function Modal({
         ref={panelRef}
         tabIndex={-1}
         data-modal-panel=""
+        data-cover-tone={coverTone}
         className={cn(
-          'relative w-full max-h-[90vh] overflow-y-auto rounded-2xl border border-border bg-surface-raised text-ink shadow-soft-lg p-4 outline-none',
+          'relative w-full max-h-[90vh] overflow-y-auto rounded-2xl border border-border bg-surface-raised text-ink shadow-soft-lg outline-none',
+          flush ? 'overflow-hidden p-0' : 'p-4',
           'animate-in zoom-in-95 fade-in duration-200 motion-reduce:animate-none',
           SIZE_CLASSES[size],
           className,
         )}
       >
         {(title || showClose) && (
-          <div className="mb-4 flex items-start justify-between gap-3">
+          <div
+            className={cn(
+              'flex items-start justify-between gap-3',
+              flush ? 'absolute inset-x-0 top-0 z-20 p-4' : 'mb-4',
+            )}
+          >
             {title && (
               <h2 id={titleId} className="text-sm md:text-base font-bold text-ink">
                 {title}
@@ -101,7 +114,9 @@ export function Modal({
             )}
           </div>
         )}
-        <div className="text-xs leading-relaxed font-medium text-ink-muted">{children}</div>
+        <div className={cn(flush ? 'text-xs leading-relaxed font-medium' : 'text-xs leading-relaxed font-medium text-ink-muted')}>
+          {children}
+        </div>
       </div>
     </div>,
     document.body,

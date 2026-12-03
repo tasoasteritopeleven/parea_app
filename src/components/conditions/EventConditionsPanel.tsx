@@ -20,6 +20,7 @@ import { useForecast, useMyLocation, useTravelTime } from '../../hooks/useCondit
 import { canOpenConversation } from '../../lib/chatPermissions';
 import { dateProposalMessage } from '../../lib/conditions/dateProposal';
 import { chatSendError } from '../../lib/chatSend';
+import type { CoverTone } from '../../lib/coverTone';
 import type { Event } from '../../types';
 import { WeatherIcon } from './WeatherIcon';
 
@@ -50,10 +51,12 @@ export function EventConditionsPanel({
   event,
   compact = false,
   onPhotoFooter = false,
+  coverTone,
 }: {
   event: Event;
   compact?: boolean;
   onPhotoFooter?: boolean;
+  coverTone?: CoverTone;
 }) {
   const { t, language } = useLanguage();
   const me = useStore((s) => s.currentUser);
@@ -191,7 +194,7 @@ export function EventConditionsPanel({
     : '';
 
   return (
-    <div className="space-y-4" data-event-conditions="">
+    <div className="space-y-4" data-event-conditions="" data-cover-tone={coverTone}>
       {cancelled ? (
         <p className="flex items-center gap-2 text-xs font-bold text-ink">
           <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500" aria-hidden />
@@ -414,7 +417,9 @@ export function EventConditionsPanel({
         <p
           className={cn(
             'text-2xs font-medium',
-            onPhotoFooter ? 'text-white/90 drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)]' : 'text-ink-muted',
+            onPhotoFooter || coverTone === 'dark'
+              ? 'text-white/90 drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)]'
+              : 'text-ink-muted',
           )}
         >
           {t('Καιρός: Open-Meteo · ενημέρωση', 'Weather: Open-Meteo · updated')} {hm(new Date(forecast.fetchedAt))}

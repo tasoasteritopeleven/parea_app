@@ -48,8 +48,8 @@ export function ConditionsPhotoBackdrop({
       data-conditions-backdrop={depth}
       data-cover-tone={tone}
       className={cn(
-        'pointer-events-none absolute inset-x-0 top-0 z-0 overflow-hidden transition-[height] duration-300 ease-out motion-reduce:transition-none',
-        CONDITIONS_BACKDROP_HEIGHT[depth],
+        'pointer-events-none absolute z-0 overflow-hidden transition-[height] duration-300 ease-out motion-reduce:transition-none',
+        isFull ? 'inset-0' : cn('inset-x-0 top-0', CONDITIONS_BACKDROP_HEIGHT[depth]),
       )}
     >
       <EventCoverImg
