@@ -2,49 +2,78 @@
  * One loader per lazy page. App.tsx builds React.lazy() from these and the
  * prefetcher reuses them, so a prefetched page opens without waiting.
  */
+export function isRetryableImportError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i.test(
+    msg,
+  );
+}
+
+/** Cloudflare / Vite HMR can drop the first fetch of a lazy page; retry before React.lazy caches the rejection. */
+export async function retryDynamicImport<T>(
+  loader: () => Promise<T>,
+  delaysMs: readonly number[] = [200, 800],
+): Promise<T> {
+  let last: unknown;
+  for (let attempt = 0; attempt <= delaysMs.length; attempt += 1) {
+    try {
+      return await loader();
+    } catch (err) {
+      last = err;
+      if (!isRetryableImportError(err) || attempt === delaysMs.length) throw err;
+      await new Promise((resolve) => setTimeout(resolve, delaysMs[attempt]));
+    }
+  }
+  throw last;
+}
+
+function loadPage<M>(importer: () => Promise<M>): () => Promise<M> {
+  return () => retryDynamicImport(importer);
+}
+
 export const routeLoaders = {
-  home: () => import('../pages/Home'),
-  notFound: () => import('../pages/not-found'),
-  eventDetail: () => import('../pages/EventDetail'),
-  plans: () => import('../pages/Plans'),
-  trustCenter: () => import('../pages/TrustCenter'),
-  profile: () => import('../pages/Profile'),
-  adminDashboard: () => import('../pages/AdminDashboard'),
-  organizerDashboard: () => import('../pages/OrganizerDashboard'),
-  joinGroupFlow: () => import('../components/groups/JoinGroupFlow'),
-  groupChat: () => import('../pages/GroupChat'),
-  organizerProfile: () => import('../pages/OrganizerProfile'),
-  notifications: () => import('../pages/Notifications'),
-  categories: () => import('../pages/Categories'),
-  nearbyGroups: () => import('../pages/NearbyGroups'),
-  history: () => import('../pages/History'),
-  savedEvents: () => import('../pages/SavedEvents'),
-  reportIssue: () => import('../pages/ReportIssue'),
-  postEventFeedback: () => import('../pages/PostEventFeedback'),
-  login: () => import('../pages/Login'),
-  myCalendar: () => import('../pages/MyCalendar'),
-  myConnections: () => import('../pages/MyConnections'),
-  inbox: () => import('../pages/Inbox'),
-  createEventFlow: () => import('../pages/CreateEventFlow'),
-  wallet: () => import('../pages/Wallet'),
-  verificationCenter: () => import('../pages/VerificationCenter'),
-  settingsAndPrivacy: () => import('../pages/SettingsAndPrivacy'),
-  helpCenter: () => import('../pages/HelpCenter'),
-  achievements: () => import('../pages/Achievements'),
-  leaderboard: () => import('../pages/Leaderboard'),
-  challenges: () => import('../pages/Challenges'),
-  onboarding: () => import('../pages/Onboarding'),
-  buddySeek: () => import('../pages/BuddySeek'),
-  wall: () => import('../pages/Wall'),
-  personProfile: () => import('../pages/PersonProfile'),
+  home: loadPage(() => import('../pages/Home')),
+  notFound: loadPage(() => import('../pages/not-found')),
+  eventDetail: loadPage(() => import('../pages/EventDetail')),
+  plans: loadPage(() => import('../pages/Plans')),
+  trustCenter: loadPage(() => import('../pages/TrustCenter')),
+  profile: loadPage(() => import('../pages/Profile')),
+  adminDashboard: loadPage(() => import('../pages/AdminDashboard')),
+  organizerDashboard: loadPage(() => import('../pages/OrganizerDashboard')),
+  joinGroupFlow: loadPage(() => import('../components/groups/JoinGroupFlow')),
+  groupChat: loadPage(() => import('../pages/GroupChat')),
+  organizerProfile: loadPage(() => import('../pages/OrganizerProfile')),
+  notifications: loadPage(() => import('../pages/Notifications')),
+  categories: loadPage(() => import('../pages/Categories')),
+  nearbyGroups: loadPage(() => import('../pages/NearbyGroups')),
+  history: loadPage(() => import('../pages/History')),
+  savedEvents: loadPage(() => import('../pages/SavedEvents')),
+  reportIssue: loadPage(() => import('../pages/ReportIssue')),
+  postEventFeedback: loadPage(() => import('../pages/PostEventFeedback')),
+  login: loadPage(() => import('../pages/Login')),
+  myCalendar: loadPage(() => import('../pages/MyCalendar')),
+  myConnections: loadPage(() => import('../pages/MyConnections')),
+  inbox: loadPage(() => import('../pages/Inbox')),
+  createEventFlow: loadPage(() => import('../pages/CreateEventFlow')),
+  wallet: loadPage(() => import('../pages/Wallet')),
+  verificationCenter: loadPage(() => import('../pages/VerificationCenter')),
+  settingsAndPrivacy: loadPage(() => import('../pages/SettingsAndPrivacy')),
+  helpCenter: loadPage(() => import('../pages/HelpCenter')),
+  achievements: loadPage(() => import('../pages/Achievements')),
+  leaderboard: loadPage(() => import('../pages/Leaderboard')),
+  challenges: loadPage(() => import('../pages/Challenges')),
+  onboarding: loadPage(() => import('../pages/Onboarding')),
+  buddySeek: loadPage(() => import('../pages/BuddySeek')),
+  wall: loadPage(() => import('../pages/Wall')),
+  personProfile: loadPage(() => import('../pages/PersonProfile')),
   // Φ27 — outings
-  ourNight: () => import('../pages/OurNight'),
-  collections: () => import('../pages/Collections'),
-  tags: () => import('../pages/Tags'),
-  invitePublic: () => import('../pages/InvitePublic'),
-  inviteReply: () => import('../pages/InviteReply'),
-  venueHold: () => import('../pages/VenueHold'),
-  organizerEmbed: () => import('../pages/OrganizerEmbed'),
+  ourNight: loadPage(() => import('../pages/OurNight')),
+  collections: loadPage(() => import('../pages/Collections')),
+  tags: loadPage(() => import('../pages/Tags')),
+  invitePublic: loadPage(() => import('../pages/InvitePublic')),
+  inviteReply: loadPage(() => import('../pages/InviteReply')),
+  venueHold: loadPage(() => import('../pages/VenueHold')),
+  organizerEmbed: loadPage(() => import('../pages/OrganizerEmbed')),
 } as const;
 
 export type RouteKey = keyof typeof routeLoaders;

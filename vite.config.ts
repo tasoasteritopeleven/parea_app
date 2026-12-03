@@ -82,6 +82,10 @@ export default defineConfig(({mode}) => {
       ...(process.env.DISABLE_HMR === 'true' || process.env.APPLET_ID ? { ws: false as const } : {}),
       // Cloudflare quick tunnels / preview hosts (not localhost).
       allowedHosts: true,
+      watch: {
+        // Saving tests must not full-reload the live Cloudflare preview.
+        ignored: ['**/*.test.ts', '**/*.test.tsx'],
+      },
     },
     build: {
       rollupOptions: {

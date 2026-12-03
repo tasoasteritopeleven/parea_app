@@ -86,3 +86,26 @@ describe('bounded idle prefetch', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe('retryDynamicImport', () => {
+  it('retries a dropped lazy module then succeeds', async () => {
+    vi.useFakeTimers();
+    const { retryDynamicImport } = await import('./routeLoaders');
+    const loader = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch dynamically imported module: https://example/src/pages/Home.tsx'))
+      .mockResolvedValueOnce({ default: 'Home' });
+    const pending = retryDynamicImport(loader, [200]);
+    await vi.advanceTimersByTimeAsync(200);
+    await expect(pending).resolves.toEqual({ default: 'Home' });
+    expect(loader).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
+  it('does not retry unrelated errors', async () => {
+    const { retryDynamicImport } = await import('./routeLoaders');
+    const loader = vi.fn().mockRejectedValue(new Error('syntax'));
+    await expect(retryDynamicImport(loader, [200])).rejects.toThrow('syntax');
+    expect(loader).toHaveBeenCalledOnce();
+  });
+});

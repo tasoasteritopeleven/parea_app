@@ -40,6 +40,17 @@ export class ErrorBoundary extends React.Component<Props, State> {
           <p className="text-sm font-medium text-red-600">
              {this.state.error?.message || t('Προέκυψε ένα απρόσμενο σφάλμα.', 'An unexpected error occurred.')}
           </p>
+          {/Failed to fetch dynamically imported module|error loading dynamically imported module/i.test(
+            this.state.error?.message ?? '',
+          ) ? (
+            <button
+              type="button"
+              className="mt-3 min-h-9 rounded-full bg-brand px-4 text-xs font-bold text-brand-fg"
+              onClick={() => window.location.reload()}
+            >
+              {t('Δοκίμασε ξανά', 'Try again')}
+            </button>
+          ) : null}
         </div>
       );
     }
