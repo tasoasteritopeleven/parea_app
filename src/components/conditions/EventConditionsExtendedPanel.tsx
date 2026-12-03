@@ -710,6 +710,7 @@ export function EventConditionsExtendedPanel({
                   return (
                     <li
                       key={h.time}
+                      {...(isStartHour ? { 'data-start-hour': '' } : {})}
                       className={cn(
                         'flex min-w-[4.4rem] flex-1 snap-start flex-col items-center justify-between gap-1 rounded-xl border px-2 py-2 text-center tabular-nums transition-colors',
                         isStartHour

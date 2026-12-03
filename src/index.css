@@ -1498,6 +1498,8 @@ time, [data-numeric], .tabular-nums { font-variant-numeric: tabular-nums; }
   /* Mint/cyan/teal fail on this street cover — fall back to white, not a mid mint. */
   --cover-status-accent: #ffffff;
   --color-accent-soft: rgb(8 47 48 / 0.82);
+  --cover-start-hour-bg: rgb(8 47 48 / 0.82);
+  --cover-start-hour-fg: #ffffff;
 }
 
 [data-cover-tone='light'][data-image-depth='full'],
@@ -1510,6 +1512,9 @@ time, [data-numeric], .tabular-nums { font-variant-numeric: tabular-nums; }
   --cover-status-sky: #0369a1;
   --cover-status-indigo: #4338ca;
   --cover-status-accent: var(--color-accent-strong);
+  /* Light photo: light chip fill so cover ink / sky rain % stay AA. Accent is the border. */
+  --cover-start-hour-bg: rgb(255 255 255 / 0.94);
+  --cover-start-hour-fg: #171614;
 }
 
 [data-cover-tone='dark'][data-image-depth='full'] :is(.text-amber-400, .text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800),
@@ -1580,6 +1585,24 @@ time, [data-numeric], .tabular-nums { font-variant-numeric: tabular-nums; }
 [data-modal-panel][data-cover-tone='dark'] .bg-accent-soft {
   background-color: var(--color-accent-soft) !important;
   color: #fff !important;
+}
+
+/* Start-hour forecast tile: paired fill + ink per cover. Do not use theme
+ * accent-soft under light-cover black type (Vibrant Dark #3D1A3A is 1.2:1). */
+[data-cover-tone='light'][data-image-depth='full'] [data-start-hour],
+[data-hero-cover-tone='light'] [data-start-hour],
+[data-modal-panel][data-cover-tone='light'] [data-start-hour],
+[data-event-conditions-extended][data-cover-tone='light'] [data-start-hour] {
+  background-color: var(--cover-start-hour-bg, rgb(255 255 255 / 0.94)) !important;
+  color: var(--cover-start-hour-fg, #171614) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] [data-start-hour],
+[data-hero-cover-tone='dark'] [data-start-hour],
+[data-modal-panel][data-cover-tone='dark'] [data-start-hour],
+[data-event-conditions-extended][data-cover-tone='dark'] [data-start-hour] {
+  background-color: var(--cover-start-hour-bg, rgb(8 47 48 / 0.82)) !important;
+  color: var(--cover-start-hour-fg, #ffffff) !important;
 }
 
 [data-cover-tone='dark'][data-image-depth='full'] :is(.stroke-amber-500, .stroke-amber-400),

@@ -48,3 +48,33 @@ export function toneFromRgba(
   const left = lumaToCoverTone(sumLeft / nLeft);
   return left === 'dark' || overall === 'dark' ? 'dark' : 'light';
 }
+
+/** Rec. 709 relative luminance of 8-bit sRGB. */
+export function srgbLuma(r: number, g: number, b: number): number {
+  const lin = (c: number) => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+/** WCAG contrast ratio of two sRGB triples. */
+export function contrastRatio(
+  fg: readonly [number, number, number],
+  bg: readonly [number, number, number],
+): number {
+  const a = srgbLuma(fg[0], fg[1], fg[2]);
+  const b = srgbLuma(bg[0], bg[1], bg[2]);
+  const [hi, lo] = a > b ? [a, b] : [b, a];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/**
+ * Paired start-hour tile fill + type on sampled covers.
+ * Theme `accent-soft` (e.g. Vibrant Dark #3D1A3A) must not sit under
+ * light-cover ink — keep accent as the border only.
+ */
+export const COVER_START_HOUR_TILE = {
+  light: { fg: [23, 22, 20] as const, bg: [255, 255, 255] as const, sky: [3, 105, 161] as const },
+  dark: { fg: [255, 255, 255] as const, bg: [8, 47, 48] as const, sky: [186, 230, 253] as const },
+} as const;

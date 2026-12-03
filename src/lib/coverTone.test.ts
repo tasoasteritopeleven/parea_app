@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { lumaToCoverTone, toneFromRgba } from './coverTone';
+import { contrastRatio, COVER_START_HOUR_TILE, lumaToCoverTone, toneFromRgba } from './coverTone';
 
 const indexCss = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '../index.css'),
@@ -46,5 +46,24 @@ describe('coverTone', () => {
     expect(indexCss).toContain('.stroke-amber-500');
     expect(indexCss).toContain('.text-teal-500');
     expect(indexCss).toContain('.bg-accent-soft');
+    expect(indexCss).toContain('[data-start-hour]');
+    expect(indexCss).toContain('--cover-start-hour-bg: rgb(255 255 255 / 0.94)');
+    expect(indexCss).toContain('--cover-start-hour-bg: rgb(8 47 48 / 0.82)');
+    const panel = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '../components/conditions/EventConditionsExtendedPanel.tsx'),
+      'utf8',
+    );
+    expect(panel).toContain('data-start-hour');
+    expect(panel).toContain('border-accent/60');
+  });
+
+  it('pairs start-hour tile fill and type at AA for each cover tone', () => {
+    const { light, dark } = COVER_START_HOUR_TILE;
+    expect(contrastRatio(light.fg, light.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(light.sky, light.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(dark.fg, dark.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(dark.sky, dark.bg)).toBeGreaterThanOrEqual(4.5);
+    // Vibrant Dark accent-soft under light-cover ink — the pair we must not use.
+    expect(contrastRatio([23, 22, 20], [61, 26, 58])).toBeLessThan(3);
   });
 });
