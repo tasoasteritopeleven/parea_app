@@ -63,4 +63,42 @@ describe('Modal keyboard with the overlay stack', () => {
     unmount();
     if (offset) Object.defineProperty(HTMLElement.prototype, 'offsetParent', offset);
   });
+
+  it('skips controls inside inert when trapping Tab', () => {
+    const onClose = vi.fn();
+    const offset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent');
+    Object.defineProperty(HTMLElement.prototype, 'offsetParent', {
+      configurable: true,
+      get() {
+        return (this as HTMLElement).parentElement;
+      },
+    });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    flushSync(() =>
+      root.render(
+        <LanguageProvider>
+          <Modal open onClose={onClose} title="Πριν πας">
+            <button type="button">First</button>
+            <button type="button">Last</button>
+            <div inert>
+              <button type="button">Hidden</button>
+            </div>
+          </Modal>
+        </LanguageProvider>,
+      ),
+    );
+    const panel = document.body.querySelector('[data-modal-panel]') as HTMLElement;
+    const hidden = Array.from(panel.querySelectorAll('button')).find((b) => b.textContent === 'Hidden')!;
+    const last = Array.from(panel.querySelectorAll('button')).find((b) => b.textContent === 'Last')!;
+    last.focus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(document.activeElement).not.toBe(hidden);
+    expect(document.activeElement).not.toBe(last);
+    expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe('Κλείσιμο');
+    flushSync(() => root.unmount());
+    container.remove();
+    if (offset) Object.defineProperty(HTMLElement.prototype, 'offsetParent', offset);
+  });
 });

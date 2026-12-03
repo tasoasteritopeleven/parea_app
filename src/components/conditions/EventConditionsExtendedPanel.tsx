@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../store';
 import { useChatStore } from '../../store/chatStore';
+import { canOpenConversation } from '../../lib/chatPermissions';
+import { dateProposalMessage } from '../../lib/conditions/dateProposal';
 import { useLanguage } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
 import { countNoun } from '../../lib/plural';
@@ -166,6 +168,8 @@ export function EventConditionsExtendedPanel({
   const availabilityHere = useStore((s) => s.eventAvailability[event.id]);
   const setEventAvailability = useStore((s) => s.setEventAvailability);
   const rescheduleEvent = useStore((s) => s.rescheduleEvent);
+  const companyJoinRequests = useStore((s) => s.companyJoinRequests);
+  const blockedUserIds = useStore((s) => s.blockedUserIds);
   const ensureConversation = useChatStore((s) => s.ensureEventGroupConversation);
   const sendRichMessage = useChatStore((s) => s.sendRichMessage);
 
@@ -335,21 +339,33 @@ export function EventConditionsExtendedPanel({
       eventId: event.id,
       title: event.title,
       participantUserIds: myGroup.members,
+      selfUserId: me.id,
     });
+    const conv = useChatStore.getState().conversations.find((c) => c.id === conversationId);
+    if (!conv) return;
+    const perm = canOpenConversation(me, conv, { groups, companyJoinRequests, blockedUserIds });
+    if (!perm.canSend) {
+      toast.error(
+        perm.reasonIfLocked
+          ? t(perm.reasonIfLocked.el, perm.reasonIfLocked.en)
+          : t('Η συνομιλία είναι κλειδωμένη', 'Conversation is locked'),
+      );
+      return;
+    }
     const question = t(`Νέα ημερομηνία για «${event.title}»;`, `New date for “${event.title}”?`);
+    const dateLabels = alternatives.map((s) =>
+      formatPlanWhen(hourKey(s.start).slice(0, 10), hm(s.start), language),
+    );
+    const { body, options } = dateProposalMessage(question, dateLabels);
     sendRichMessage({
       conversationId,
       senderId: me.id,
-      body: question,
+      body,
       type: 'poll',
       poll: {
         id: `poll_${Date.now()}`,
         question,
-        options: alternatives.map((s, i) => ({
-          id: `opt_${i}`,
-          label: formatPlanWhen(hourKey(s.start).slice(0, 10), hm(s.start), language),
-          voterIds: [],
-        })),
+        options,
       },
     });
     toast.success(t('Η ψηφοφορία μπήκε στη συνομιλία της παρέας', 'The poll is in your group chat'));

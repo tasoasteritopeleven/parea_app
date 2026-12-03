@@ -295,6 +295,7 @@ export function EventConditionsDeck({
             <div
               role="tabpanel"
               aria-hidden={activePane !== 0 && !isDragging}
+              inert={activePane !== 0 && !isDragging ? true : undefined}
               className={cn(
                 'w-full shrink-0 px-0.5',
                 activePane !== 0 && !isDragging && 'h-0 overflow-hidden pointer-events-none',
@@ -307,6 +308,7 @@ export function EventConditionsDeck({
             <div
               role="tabpanel"
               aria-hidden={activePane !== 1 && !isDragging}
+              inert={activePane !== 1 && !isDragging ? true : undefined}
               className={cn(
                 'w-full shrink-0 px-0.5',
                 activePane !== 1 && !isDragging && 'h-0 overflow-hidden pointer-events-none',

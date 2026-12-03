@@ -18,6 +18,7 @@ import { leaveBy, trafficLevel, TRAFFIC_LABEL } from '../../lib/conditions/traff
 import { dayOf, daysUntilForecast, forecastAt, hourKey, weatherKind, WEATHER_LABEL, worstHourBetween } from '../../lib/conditions/weather';
 import { useForecast, useMyLocation, useTravelTime } from '../../hooks/useConditions';
 import { canOpenConversation } from '../../lib/chatPermissions';
+import { dateProposalMessage } from '../../lib/conditions/dateProposal';
 import type { Event } from '../../types';
 import { WeatherIcon } from './WeatherIcon';
 
@@ -149,20 +150,17 @@ export function EventConditionsPanel({
       return;
     }
     const question = t(`Νέα ημερομηνία για «${event.title}»;`, `New date for “${event.title}”?`);
-    const dates = alternatives.map((s, i) => `${i + 1}. ${slotWhen(s.start, language)}`).join('\n');
+    const dateLabels = alternatives.map((s) => slotWhen(s.start, language));
+    const { body, options } = dateProposalMessage(question, dateLabels);
     sendRichMessage({
       conversationId,
       senderId: me.id,
-      body: `${question}\n${dates}`,
+      body,
       type: 'poll',
       poll: {
         id: `poll_${Date.now()}`,
         question,
-        options: alternatives.map((s, i) => ({
-          id: `opt_${i}`,
-          label: slotWhen(s.start, language),
-          voterIds: [],
-        })),
+        options,
       },
     });
     toast.success(t('Η πρόταση μπήκε στη συνομιλία της παρέας', 'The proposal is in your group chat'));

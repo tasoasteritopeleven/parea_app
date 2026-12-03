@@ -118,4 +118,37 @@ describe('SOTA rich chat store & parser', () => {
     expect(story.reactions['🔥']).toEqual(['u2']);
     expect(useChatStore.getState().seenStoryIds).toContain(stId);
   });
+
+  it('refuses sendRichMessage on frozen conversations', () => {
+    useChatStore.setState({
+      conversations: [
+        {
+          id: 'conv_frozen',
+          type: 'event_group',
+          title: 'Frozen Group',
+          participantUserIds: ['u1', 'u2'],
+          status: 'frozen',
+          isEphemeral: true,
+          canPersist: true,
+          unreadCount: 0,
+          lastMessageAt: new Date().toISOString(),
+          lastMessagePreview: { el: '', en: '' },
+        },
+      ],
+      messages: [],
+    });
+    const id = useChatStore.getState().sendRichMessage({
+      conversationId: 'conv_frozen',
+      senderId: 'u1',
+      body: 'Νέα ημερομηνία;',
+      type: 'poll',
+      poll: {
+        id: 'p-frozen',
+        question: 'Νέα ημερομηνία;',
+        options: [{ id: 'a', label: 'Κυρ 7 Δεκ · 19:00', voterIds: [] }],
+      },
+    });
+    expect(id).toBe('');
+    expect(useChatStore.getState().messages).toHaveLength(0);
+  });
 });

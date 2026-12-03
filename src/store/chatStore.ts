@@ -203,6 +203,8 @@ export const useChatStore = create<ChatState>()(
       },
 
       sendRichMessage: (input) => {
+        const conv = get().conversations.find((c) => c.id === input.conversationId);
+        if (conv && (conv.status === 'frozen' || conv.status === 'reported')) return '';
         const id = `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         const createdAt = new Date().toISOString();
         const msg: ChatMessage = {
