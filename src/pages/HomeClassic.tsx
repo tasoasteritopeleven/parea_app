@@ -11,6 +11,7 @@ import { HomeLoggedInHero } from "../components/home/HomeLoggedInHero";
 import { HomeVerifyBanner } from "../components/home/HomeVerifyBanner";
 import { getTimeGreeting, getMotivation } from "../lib/homeGreeting";
 import { HomeSearchDropdown } from "../components/home/HomeSearchDropdown";
+import { EventConditionsPeek } from "../components/conditions/EventConditionsChip";
 import { useOnboardingWelcome } from "../hooks/useOnboardingWelcome";
 import { useHomeHeroGate } from "../hooks/useHomeHeroGate";
 import { HomeOnboardingWelcomeBanner } from "../components/home/HomeOnboardingWelcomeBanner";
@@ -63,6 +64,11 @@ export default function HomeClassic() {
     handleClearAll,
     searchQuery,
     handleSearchChange,
+    eventMatches,
+    heroEvent,
+    pickHeroEvent,
+    conditionsOpen,
+    closeConditions,
   } = ctrl;
 
   const {
@@ -108,6 +114,7 @@ export default function HomeClassic() {
         searchRef={searchRef}
         showSearchSuggestions={showSearchSuggestions}
         onSearchFocus={() => setShowSearchSuggestions(true)}
+        selectedEvent={heroEvent}
         searchDropdown={
           <HomeSearchDropdown
             popularSuggestions={searchSuggestions}
@@ -117,9 +124,14 @@ export default function HomeClassic() {
             }}
             show={showSearchSuggestions}
             searchQuery={searchQuery}
+            eventMatches={eventMatches}
+            onPickEvent={pickHeroEvent}
           />
         }
       />
+      {heroEvent && (
+        <EventConditionsPeek event={heroEvent} open={conditionsOpen} onClose={closeConditions} />
+      )}
 
       <HomeNextNightCard />
       <HomeWeekCard />

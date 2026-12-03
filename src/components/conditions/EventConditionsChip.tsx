@@ -38,7 +38,6 @@ export function EventConditionsChip({
   inPage?: boolean;
 }) {
   const { t } = useLanguage();
-  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const setting = eventSetting(event);
   const start = getEventDateRange(event)?.start ?? null;
@@ -82,29 +81,49 @@ export function EventConditionsChip({
         )}
         {labelled && <span className="ml-0.5">{t('Πριν πας', 'Before you go')}</span>}
       </button>
-      <Modal open={open} onClose={() => setOpen(false)} title={t('Πριν πας', 'Before you go')} size="lg">
-        <EventConditionsDeck
-          event={event}
-          compact
-          headerLeft={<p className="text-sm font-bold text-ink">{event.title}</p>}
-          footer={
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                if (inPage) {
-                  window.setTimeout(() => document.getElementById('conditions')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
-                } else {
-                  navigate(`/events/${event.id}#conditions`);
-                }
-              }}
-              className="inline-flex min-h-9 w-full items-center justify-center rounded-full border border-border text-xs font-bold text-ink hover:bg-surface"
-            >
-              {inPage ? t('Δες το στη σελίδα', 'See it on the page') : t('Άνοιγμα εκδήλωσης', 'Open event')}
-            </button>
-          }
-        />
-      </Modal>
+      <EventConditionsPeek event={event} open={open} onClose={() => setOpen(false)} inPage={inPage} />
     </>
+  );
+}
+
+/** Same sheet the event-card weather chip opens — details, conditions, traffic. */
+export function EventConditionsPeek({
+  event,
+  open,
+  onClose,
+  inPage = false,
+}: {
+  event: Event;
+  open: boolean;
+  onClose: () => void;
+  inPage?: boolean;
+}) {
+  const { t } = useLanguage();
+  const navigate = useNavigate();
+  return (
+    <Modal open={open} onClose={onClose} title={t('Πριν πας', 'Before you go')} size="lg">
+      <EventConditionsDeck
+        event={event}
+        compact
+        imageDepth="full"
+        headerLeft={<p className="text-sm font-bold">{event.title}</p>}
+        footer={
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              if (inPage) {
+                window.setTimeout(() => document.getElementById('conditions')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+              } else {
+                navigate(`/events/${event.id}#conditions`);
+              }
+            }}
+            className="inline-flex min-h-9 w-full items-center justify-center rounded-full border border-border text-xs font-bold text-ink hover:bg-surface"
+          >
+            {inPage ? t('Δες το στη σελίδα', 'See it on the page') : t('Άνοιγμα εκδήλωσης', 'Open event')}
+          </button>
+        }
+      />
+    </Modal>
   );
 }

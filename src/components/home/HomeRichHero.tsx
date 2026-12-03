@@ -7,6 +7,9 @@ import { HOME_TYPO } from '../../lib/typographyTokens';
 import type { HomeThemedTokens } from '../../lib/homeThemedTokens';
 import { HomeSearchDropdown } from './HomeSearchDropdown';
 import { cn } from '../../lib/utils';
+import { ConditionsPhotoBackdrop } from '../conditions/ConditionsPhotoBackdrop';
+import { useCoverTone } from '../../hooks/useCoverTone';
+import type { Event } from '../../types';
 
 export interface HomeRichHeroProps {
   tokens: HomeThemedTokens;
@@ -17,6 +20,9 @@ export interface HomeRichHeroProps {
   onSearchFocus: () => void;
   searchSuggestions: string[];
   onPickSuggestion: (value: string) => void;
+  selectedEvent?: Event | null;
+  eventMatches?: Event[];
+  onPickEvent?: (event: Event) => void;
 }
 
 /** Rich gradient hero for the themed Home lineage. Colors come from HomeThemedTokens. */
@@ -29,18 +35,27 @@ export function HomeRichHero({
   onSearchFocus,
   searchSuggestions,
   onPickSuggestion,
+  selectedEvent = null,
+  eventMatches = [],
+  onPickEvent,
 }: HomeRichHeroProps) {
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const coverTone = useCoverTone(selectedEvent);
+  const lightCover = Boolean(selectedEvent) && coverTone === 'light';
 
   return (
     <motion.div
       initial={{ opacity: 0, y: -20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.6 }}
-      className={cn(tok.heroRoot, 'p-4 md:p-5 rounded-2xl relative overflow-hidden flex flex-col gap-4')}
+      className={cn(tok.heroRoot, 'rounded-2xl relative overflow-hidden flex flex-col gap-4', selectedEvent ? 'p-0' : 'p-4 md:p-5')}
+      data-hero-cover-tone={selectedEvent ? coverTone : undefined}
     >
-      <div className="relative z-10 flex-1 w-full">
+      {selectedEvent ? (
+        <ConditionsPhotoBackdrop event={selectedEvent} depth="full" tone={coverTone} />
+      ) : null}
+      <div className={cn('relative z-10 flex-1 w-full', selectedEvent && 'p-4 md:p-5', lightCover && 'text-ink')}>
         <div className={cn(tok.heroBadge, 'hidden md:inline-flex mb-4', HOME_TYPO.heroBadge)}>
           {t('home.hero.badge', 'Νεος τροπος εξοδου')}
         </div>
@@ -99,6 +114,8 @@ export function HomeRichHero({
               onPick={onPickSuggestion}
               show={showSearchSuggestions}
               searchQuery={searchQuery}
+              eventMatches={eventMatches}
+              onPickEvent={onPickEvent}
             />
           </div>
           <button
@@ -113,10 +130,13 @@ export function HomeRichHero({
           </button>
         </div>
       </div>
-      {/* Decorative orbs */}
-      <div className={cn('absolute right-0 top-0 w-[500px] h-[500px] bg-gradient-to-br rounded-full blur-3xl -translate-y-1/4 translate-x-1/4 pointer-events-none', tok.heroOrb1)} />
-      {tok.heroOrb2 && (
-        <div className={cn('absolute left-0 bottom-0 w-[300px] h-[300px] bg-gradient-to-tr rounded-full blur-3xl translate-y-1/3 -translate-x-1/4 pointer-events-none', tok.heroOrb2)} />
+      {!selectedEvent && (
+        <>
+          <div className={cn('absolute right-0 top-0 w-[500px] h-[500px] bg-gradient-to-br rounded-full blur-3xl -translate-y-1/4 translate-x-1/4 pointer-events-none', tok.heroOrb1)} />
+          {tok.heroOrb2 && (
+            <div className={cn('absolute left-0 bottom-0 w-[300px] h-[300px] bg-gradient-to-tr rounded-full blur-3xl translate-y-1/3 -translate-x-1/4 pointer-events-none', tok.heroOrb2)} />
+          )}
+        </>
       )}
     </motion.div>
   );

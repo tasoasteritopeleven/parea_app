@@ -6,6 +6,7 @@ import { isLiveCatalogEvent } from '../../lib/eventDisplay';
 import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 import type { EventCardImageDepth } from '../../lib/discoverCardImagePreview';
 import type { Event } from '../../types';
+import { useCoverTone } from '../../hooks/useCoverTone';
 import { ConditionsPhotoBackdrop } from './ConditionsPhotoBackdrop';
 import { EventConditionsPanel } from './EventConditionsPanel';
 import { EventConditionsExtendedPanel } from './EventConditionsExtendedPanel';
@@ -58,6 +59,9 @@ export function EventConditionsDeck({
   const depth = imageDepth ?? storedDepth;
   const isFullBackdrop = depth === 'full';
   const isCancelled = !isLiveCatalogEvent(event);
+  const coverTone = useCoverTone(event);
+  const lightCover = coverTone === 'light';
+  const photoType = isFullBackdrop && !lightCover;
 
   const [activePane, setActivePane] = useState<0 | 1>(0);
   const [dragOffset, setDragOffset] = useState(0);
@@ -219,20 +223,28 @@ export function EventConditionsDeck({
   return (
     <div
       className={cn(
-        'relative overflow-hidden rounded-2xl border border-border/80 bg-surface-raised p-3.5 shadow-soft sm:p-4',
+        'relative overflow-hidden rounded-2xl border border-border/80 bg-surface-raised shadow-soft',
         className,
       )}
       data-conditions-deck=""
       data-image-depth={depth}
+      data-cover-tone={coverTone}
     >
-      {/* Real event cover photo layered behind the widget at the active card-image height depth */}
-      <ConditionsPhotoBackdrop event={event} depth={depth} grayscale={isCancelled} />
+      {/* Real event cover photo fills the widget with no padded gap */}
+      <ConditionsPhotoBackdrop event={event} depth={depth} grayscale={isCancelled} tone={coverTone} />
 
-      <div className="relative z-10 space-y-3">
+      <div className="relative z-10 space-y-3 p-3.5 sm:p-4">
         {/* Header row floating cleanly over the top photo band */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
           {headerLeft ? (
-            <div className="min-w-0 flex-1 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]">
+            <div
+              className={cn(
+                'min-w-0 flex-1',
+                lightCover
+                  ? 'text-ink'
+                  : 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]',
+              )}
+            >
               {headerLeft}
             </div>
           ) : null}
@@ -301,7 +313,7 @@ export function EventConditionsDeck({
                 activePane !== 0 && !isDragging && 'h-0 overflow-hidden pointer-events-none',
               )}
             >
-              <EventConditionsPanel event={event} compact={compact} onPhotoFooter={isFullBackdrop} />
+              <EventConditionsPanel event={event} compact={compact} onPhotoFooter={photoType} />
             </div>
 
             {/* Slide 1: Εκτεταμένη μορφή */}
@@ -314,7 +326,7 @@ export function EventConditionsDeck({
                 activePane !== 1 && !isDragging && 'h-0 overflow-hidden pointer-events-none',
               )}
             >
-              <EventConditionsExtendedPanel event={event} compact={compact} onPhotoFooter={isFullBackdrop} />
+              <EventConditionsExtendedPanel event={event} compact={compact} onPhotoFooter={photoType} />
             </div>
           </div>
         </div>

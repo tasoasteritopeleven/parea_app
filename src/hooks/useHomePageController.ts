@@ -8,7 +8,9 @@ import { useHomeEventFeed } from './useHomeEventFeed';
 import { useHomeScrollToFilters } from './useHomeScrollToFilters';
 import { useStoryEvents } from './useStoryEvents';
 import { getDefaultHomeSearchSuggestions } from '../lib/homeSearchSuggestions';
+import { suggestHomeEvents } from '../lib/homeEventAutocomplete';
 import { useLanguage } from '../lib/i18n';
+import type { Event } from '../types';
 import { DESKTOP_DOCK_QUERY, useMediaQuery } from './useMediaQuery';
 import { eventMatchesSchedule, isScheduleFilterActive } from '../lib/homeScheduleFilter';
 import { isEventPast } from '../lib/eventDisplay';
@@ -22,9 +24,11 @@ import {
 const HOME_FEED_PAGE_SIZE = 6;
 
 export function useHomePageController() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [feedType, setFeedType] = useState<'For You' | 'Discover'>('For You');
   const [showSearchSuggestions, setShowSearchSuggestions] = useState(false);
+  const [heroEvent, setHeroEvent] = useState<Event | null>(null);
+  const [conditionsOpen, setConditionsOpen] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const isDesktopFilters = useMediaQuery(DESKTOP_DOCK_QUERY);
@@ -38,6 +42,7 @@ export function useHomePageController() {
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const groups = useStore((s) => s.groups);
   const catalogEvents = useStore((s) => s.events);
+  const addRecentSearch = useStore((s) => s.addRecentSearch);
 
   useHomeExternalEvents();
   const scrollToFilters = useHomeScrollToFilters();
@@ -130,6 +135,19 @@ export function useHomePageController() {
   }, [isLoading, hasMoreEvents, loadMoreEvents, visibleEventsCount]);
 
   const searchSuggestions = getDefaultHomeSearchSuggestions(t);
+  const eventMatches = useMemo(
+    () => suggestHomeEvents(catalogEvents, searchQuery, language),
+    [catalogEvents, searchQuery, language],
+  );
+  const pickHeroEvent = useCallback(
+    (event: Event) => {
+      setHeroEvent(event);
+      setConditionsOpen(true);
+      setShowSearchSuggestions(false);
+      addRecentSearch(event.title);
+    },
+    [addRecentSearch],
+  );
 
   const handleClearAll = () => {
     clearAllFilters();
@@ -199,5 +217,10 @@ export function useHomePageController() {
     handleClearAll,
     searchQuery,
     handleSearchChange,
+    eventMatches,
+    heroEvent,
+    pickHeroEvent,
+    conditionsOpen,
+    closeConditions: () => setConditionsOpen(false),
   };
 }

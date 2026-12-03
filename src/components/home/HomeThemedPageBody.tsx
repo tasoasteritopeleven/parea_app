@@ -16,6 +16,7 @@ import { HomeFeedToolbar } from './HomeFeedToolbar';
 import { HomeDiscoverEnrichment } from './HomeDiscoverEnrichment';
 import { CollectionsRail } from '../outings/CollectionsRail';
 import { getTimeGreeting, getMotivation } from '../../lib/homeGreeting';
+import { EventConditionsPeek } from '../conditions/EventConditionsChip';
 import { useHomePageController } from '../../hooks/useHomePageController';
 import { HOME_TYPO } from '../../lib/typographyTokens';
 import { HOME_THEMED_TOKENS, type HomeThemedVariant } from '../../lib/homeThemedTokens';
@@ -60,6 +61,11 @@ export default function HomeThemedPageBody({ variant }: { variant: HomeThemedVar
     handleClearAll,
     searchQuery,
     handleSearchChange,
+    eventMatches,
+    heroEvent,
+    pickHeroEvent,
+    conditionsOpen,
+    closeConditions,
   } = ctrl;
 
   const {
@@ -108,6 +114,9 @@ export default function HomeThemedPageBody({ variant }: { variant: HomeThemedVar
           handleSearchChange(s);
           setShowSearchSuggestions(false);
         }}
+        selectedEvent={heroEvent}
+        eventMatches={eventMatches}
+        onPickEvent={pickHeroEvent}
         richHero={
           <HomeRichHero
             tokens={tok}
@@ -121,9 +130,15 @@ export default function HomeThemedPageBody({ variant }: { variant: HomeThemedVar
               handleSearchChange(s);
               setShowSearchSuggestions(false);
             }}
+            selectedEvent={heroEvent}
+            eventMatches={eventMatches}
+            onPickEvent={pickHeroEvent}
           />
         }
       />
+      {heroEvent && (
+        <EventConditionsPeek event={heroEvent} open={conditionsOpen} onClose={closeConditions} />
+      )}
 
       <HomeNextNightCard />
       <HomeWeekCard />

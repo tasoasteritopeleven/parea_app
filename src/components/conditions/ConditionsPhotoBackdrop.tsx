@@ -1,5 +1,6 @@
 import { EventCoverImg } from '../common/EventCoverImg';
 import { cn } from '../../lib/utils';
+import type { CoverTone } from '../../lib/coverTone';
 import type { EventCardImageDepth } from '../../lib/discoverCardImagePreview';
 import type { Event } from '../../types';
 
@@ -24,6 +25,8 @@ interface ConditionsPhotoBackdropProps {
   depth: EventCardImageDepth;
   /** Keep grayscale tone for cancelled/archived events, matching EventCard. */
   grayscale?: boolean;
+  /** Sampled cover tone so the scrim keeps type readable on light and dark photos. */
+  tone?: CoverTone;
 }
 
 /**
@@ -34,13 +37,16 @@ export function ConditionsPhotoBackdrop({
   event,
   depth,
   grayscale = false,
+  tone = 'dark',
 }: ConditionsPhotoBackdropProps) {
   const isFull = depth === 'full';
+  const light = tone === 'light';
 
   return (
     <div
       aria-hidden
       data-conditions-backdrop={depth}
+      data-cover-tone={tone}
       className={cn(
         'pointer-events-none absolute inset-x-0 top-0 z-0 overflow-hidden transition-[height] duration-300 ease-out motion-reduce:transition-none',
         CONDITIONS_BACKDROP_HEIGHT[depth],
@@ -55,13 +61,17 @@ export function ConditionsPhotoBackdrop({
         )}
       />
 
-      {/* Measured top-to-bottom contrast scrim so header text stays crisp on any photo */}
+      {/* Contrast scrim: dark photo → black veil + white type; light photo → white veil + dark type */}
       <div
         className={cn(
           'absolute inset-0',
-          isFull
-            ? 'bg-gradient-to-b from-black/60 via-black/30 to-black/60'
-            : 'bg-gradient-to-b from-black/55 via-black/20 to-transparent',
+          light
+            ? isFull
+              ? 'bg-gradient-to-b from-white/75 via-white/45 to-white/70'
+              : 'bg-gradient-to-b from-white/70 via-white/30 to-transparent'
+            : isFull
+              ? 'bg-gradient-to-b from-black/60 via-black/30 to-black/60'
+              : 'bg-gradient-to-b from-black/55 via-black/20 to-transparent',
         )}
       />
 

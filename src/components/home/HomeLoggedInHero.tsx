@@ -16,6 +16,9 @@ import { useStore } from '../../store';
 import { cn } from '../../lib/utils';
 import { HomeReturnLine } from './HomeReturnLine';
 import { HomeWeatherBadge } from './HomeWeatherBadge';
+import { ConditionsPhotoBackdrop } from '../conditions/ConditionsPhotoBackdrop';
+import { useCoverTone } from '../../hooks/useCoverTone';
+import type { Event } from '../../types';
 export interface HomeLoggedInHeroProps {
   greeting: string;
   motivation: string;
@@ -25,6 +28,7 @@ export interface HomeLoggedInHeroProps {
   showSearchSuggestions: boolean;
   onSearchFocus: () => void;
   searchDropdown: ReactNode;
+  selectedEvent?: Event | null;
 }
 
 export function HomeLoggedInHero({
@@ -36,12 +40,16 @@ export function HomeLoggedInHero({
   showSearchSuggestions,
   onSearchFocus,
   searchDropdown,
+  selectedEvent = null,
 }: HomeLoggedInHeroProps) {
   const { t } = useLanguage();
   const navigate = useNavigate();
   const h = useHomeTheme();
   const currentUser = useStore((s) => s.currentUser);
   const homeHeroMode = useStore((s) => s.homeHeroMode);
+  const coverTone = useCoverTone(selectedEvent);
+  const lightCover = Boolean(selectedEvent) && coverTone === 'light';
+  const greetingTone = lightCover ? 'text-ink' : selectedEvent ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]' : undefined;
 
   const firstName = currentUser?.name?.split(' ')[0] || t('φίλε', 'there');
 
@@ -72,7 +80,7 @@ export function HomeLoggedInHero({
             <MapPin className="w-4 h-4" aria-hidden />
           </button>
         )}
-        {showSearchSuggestions && !searchQuery && searchDropdown}
+        {showSearchSuggestions && searchDropdown}
       </div>
       {homeHeroMode === 'light' ? (
         <button
@@ -107,12 +115,16 @@ export function HomeLoggedInHero({
       initial={{ opacity: 0, y: -20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.6 }}
-      className={cn(h.hero, 'flex flex-col gap-4 relative')}
+      className={cn(h.hero, 'flex flex-col gap-4 relative overflow-hidden', selectedEvent && 'p-0')}
+      data-hero-cover-tone={selectedEvent ? coverTone : undefined}
     >
+      {selectedEvent ? (
+        <ConditionsPhotoBackdrop event={selectedEvent} depth="full" tone={coverTone} />
+      ) : null}
       {homeHeroMode === 'light' && (
-        <div className="relative z-10 space-y-3 md:space-y-5">
+        <div className={cn('relative z-10 space-y-3 md:space-y-5', selectedEvent && 'p-4 md:p-5')}>
           <div className="flex justify-between items-center gap-3">
-            <h1 className="text-white text-lg md:text-xl font-bold tracking-tight leading-tight truncate">
+            <h1 className={cn('text-lg md:text-xl font-bold tracking-tight leading-tight truncate', greetingTone ?? 'text-white')}>
               {t('Γειά σου, ', 'Hello, ')}
               {firstName}!
             </h1>
@@ -123,9 +135,9 @@ export function HomeLoggedInHero({
       )}
 
       {homeHeroMode === 'balanced' && (
-        <div className="relative z-10 space-y-3 md:space-y-5">
+        <div className={cn('relative z-10 space-y-3 md:space-y-5', selectedEvent && 'p-4 md:p-5')}>
           <div className="flex justify-between items-center gap-3">
-            <h1 className={cn(h.heroGreeting, 'mb-0 truncate')}>{greeting}</h1>
+            <h1 className={cn(h.heroGreeting, 'mb-0 truncate', greetingTone)}>{greeting}</h1>
             <HomeWeatherBadge size="sm" />
           </div>
           <HomeReturnLine className={cn(h.heroMotivation, 'hidden md:block text-sm')} />
@@ -134,10 +146,10 @@ export function HomeLoggedInHero({
       )}
 
       {homeHeroMode === 'rich' && (
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-5">
+        <div className={cn('relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-5', selectedEvent && 'p-4 md:p-5')}>
           <div className="flex-1">
             <div className="flex items-center justify-between gap-3">
-              <h1 className={cn(h.heroGreeting, 'mb-0 truncate')}>{greeting}</h1>
+              <h1 className={cn(h.heroGreeting, 'mb-0 truncate', greetingTone)}>{greeting}</h1>
               <HomeWeatherBadge size="sm" className="md:hidden" />
             </div>
             <div className="hidden md:block">
@@ -179,12 +191,14 @@ export function HomeLoggedInHero({
         </div>
       )}
 
-      <div
-        className={cn(
-          'absolute right-0 top-0 w-[500px] h-[500px] bg-gradient-to-br rounded-full blur-3xl -translate-y-1/4 translate-x-1/4 pointer-events-none',
-          h.heroDecor,
-        )}
-      />
+      {!selectedEvent && (
+        <div
+          className={cn(
+            'absolute right-0 top-0 w-[500px] h-[500px] bg-gradient-to-br rounded-full blur-3xl -translate-y-1/4 translate-x-1/4 pointer-events-none',
+            h.heroDecor,
+          )}
+        />
+      )}
       <LayoutGrid className="sr-only" aria-hidden />
     </motion.div>
   );

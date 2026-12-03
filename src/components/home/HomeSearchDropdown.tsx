@@ -5,6 +5,9 @@ import { useLanguage } from '../../lib/i18n';
 import { useHomeTheme } from '../../hooks/useHomeTheme';
 import { useStore } from '../../store';
 import { cn } from '../../lib/utils';
+import { formatLocationArea } from '../../lib/eventDisplay';
+import { EventCoverImg } from '../common/EventCoverImg';
+import type { Event } from '../../types';
 
 export interface HomeSearchDropdownProps {
   popularSuggestions: string[];
@@ -12,6 +15,8 @@ export interface HomeSearchDropdownProps {
   show: boolean;
   hideWhenQuery?: boolean;
   searchQuery?: string;
+  eventMatches?: Event[];
+  onPickEvent?: (event: Event) => void;
 }
 
 type MenuBox = { top: number; left: number; width: number; maxHeight: number };
@@ -35,14 +40,17 @@ export function HomeSearchDropdown({
   show,
   hideWhenQuery = true,
   searchQuery = '',
+  eventMatches = [],
+  onPickEvent,
 }: HomeSearchDropdownProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const h = useHomeTheme();
   const recentSearches = useStore((s) => s.recentSearches);
   const sentinelRef = useRef<HTMLSpanElement>(null);
   const [box, setBox] = useState<MenuBox | null>(null);
 
-  const open = show && !(hideWhenQuery && searchQuery);
+  const hasEvents = eventMatches.length > 0;
+  const open = show && (hasEvents || !(hideWhenQuery && searchQuery));
 
   useLayoutEffect(() => {
     if (!open) {
@@ -73,7 +81,7 @@ export function HomeSearchDropdown({
 
   if (!open) return <span ref={sentinelRef} className="hidden" />;
 
-  const hasRecent = recentSearches.length > 0;
+  const hasRecent = !hasEvents && recentSearches.length > 0;
 
   const menu = box ? (
     <div
@@ -93,7 +101,40 @@ export function HomeSearchDropdown({
         h.heroSearchDropdown,
       )}
     >
-      {hasRecent && (
+      {hasEvents && (
+        <>
+          <div className="px-3 pt-2 pb-1">
+            <span className={cn('text-xs font-bold tracking-widest', h.heroSearchDropdownLabel)}>
+              {t('Εκδηλώσεις', 'Events')}
+            </span>
+          </div>
+          {eventMatches.map((event) => (
+            <button
+              key={event.id}
+              type="button"
+              role="option"
+              data-home-search-event={event.id}
+              aria-selected={false}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onPickEvent?.(event)}
+              className={cn(
+                'w-full text-left px-3 min-h-10 py-1.5 text-sm font-medium transition-colors flex items-center gap-2.5',
+                h.heroSearchItem,
+                h.heroSearchItemHover,
+              )}
+            >
+              <EventCoverImg event={event} className="h-9 w-12 shrink-0 rounded-lg object-cover" />
+              <span className="min-w-0">
+                <span className="block truncate font-bold">{event.title}</span>
+                <span className="block truncate text-xs font-medium opacity-75">
+                  {formatLocationArea(event.locationArea, language)}
+                </span>
+              </span>
+            </button>
+          ))}
+        </>
+      )}
+      {!hasEvents && hasRecent && (
         <>
           <div className="px-3 pt-2 pb-1">
             <span
@@ -126,29 +167,33 @@ export function HomeSearchDropdown({
           ))}
         </>
       )}
-      <div className={cn('px-3 pt-2 pb-1', hasRecent && 'border-t border-black/10')}>
-        <span className={cn('text-xs font-bold tracking-widest', h.heroSearchDropdownLabel)}>
-          {t('Δημοφιλείς αναζητήσεις', 'Popular Searches')}
-        </span>
-      </div>
-      {popularSuggestions.map((s) => (
-        <button
-          key={`popular-${s}`}
-          type="button"
-          role="option"
-          aria-selected={false}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => onPick(s)}
-          className={cn(
-            'w-full text-left px-4 min-h-8 py-2 text-sm font-medium transition-colors flex items-center gap-2',
-            h.heroSearchItem,
-            h.heroSearchItemHover,
-          )}
-        >
-          <Search className="w-3.5 h-3.5 opacity-60 shrink-0" />
-          {s}
-        </button>
-      ))}
+      {!hasEvents && (
+        <>
+          <div className={cn('px-3 pt-2 pb-1', hasRecent && 'border-t border-black/10')}>
+            <span className={cn('text-xs font-bold tracking-widest', h.heroSearchDropdownLabel)}>
+              {t('Δημοφιλείς αναζητήσεις', 'Popular Searches')}
+            </span>
+          </div>
+          {popularSuggestions.map((s) => (
+            <button
+              key={`popular-${s}`}
+              type="button"
+              role="option"
+              aria-selected={false}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onPick(s)}
+              className={cn(
+                'w-full text-left px-4 min-h-8 py-2 text-sm font-medium transition-colors flex items-center gap-2',
+                h.heroSearchItem,
+                h.heroSearchItemHover,
+              )}
+            >
+              <Search className="w-3.5 h-3.5 opacity-60 shrink-0" />
+              {s}
+            </button>
+          ))}
+        </>
+      )}
     </div>
   ) : null;
 
