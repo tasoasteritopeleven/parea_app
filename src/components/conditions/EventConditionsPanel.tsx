@@ -44,7 +44,15 @@ function Row({ icon, children, className }: { icon: React.ReactNode; children: R
  * going right now, what to watch for, and better dates when it is cancelled or
  * likely rained off. Everything comes from live sources or says it is an estimate.
  */
-export function EventConditionsPanel({ event, compact = false }: { event: Event; compact?: boolean }) {
+export function EventConditionsPanel({
+  event,
+  compact = false,
+  onPhotoFooter = false,
+}: {
+  event: Event;
+  compact?: boolean;
+  onPhotoFooter?: boolean;
+}) {
   const { t, language } = useLanguage();
   const me = useStore((s) => s.currentUser);
   const users = useStore((s) => s.users);
@@ -399,7 +407,12 @@ export function EventConditionsPanel({ event, compact = false }: { event: Event;
       )}
 
       {forecast && (
-        <p className="text-2xs font-medium text-ink-muted">
+        <p
+          className={cn(
+            'text-2xs font-medium',
+            onPhotoFooter ? 'text-white/90 drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)]' : 'text-ink-muted',
+          )}
+        >
           {t('Καιρός: Open-Meteo · ενημέρωση', 'Weather: Open-Meteo · updated')} {hm(new Date(forecast.fetchedAt))}
         </p>
       )}
