@@ -11,6 +11,10 @@ interface ModalProps {
   onClose: () => void;
   title?: string;
   children: ReactNode;
+  /** Optional full-bleed backdrop rendered edge-to-edge behind the modal header and body. */
+  backdrop?: ReactNode;
+  /** High-contrast light header title and frosted close button when a photo backdrop sits behind the header. */
+  headerOnPhoto?: boolean;
   /** Panel class overrides (padding, spacing, width fine-tuning). */
   className?: string;
   showClose?: boolean;
@@ -34,12 +38,18 @@ const SIZE_CLASSES: Record<NonNullable<ModalProps['size']>, string> = {
  * focus trap + focus restore, scrim click, z-modal token — όλα από το
  * useOverlayBehavior core. Token-driven panel (bg-surface-raised/text-ink),
  * theme-adaptive χωρίς per-theme branches.
+ *
+ * Two photo-backed layouts:
+ * - `flush` + `coverTone`: sampled full-bleed cover with overlay chrome.
+ * - `backdrop` + `headerOnPhoto`: photo-band cover with padded header on the photo.
  */
 export function Modal({
   open,
   onClose,
   title,
   children,
+  backdrop,
+  headerOnPhoto = false,
   className,
   showClose = true,
   size = 'md',
@@ -56,6 +66,51 @@ export function Modal({
 
   if (!open) return null;
 
+  const edgeToEdge = flush || Boolean(backdrop);
+
+  const headerAndBody = (
+    <>
+      {(title || showClose) && (
+        <div
+          className={cn(
+            'flex items-start justify-between gap-3',
+            flush ? 'absolute inset-x-0 top-0 z-20 p-4' : headerOnPhoto ? 'mb-3' : 'mb-4',
+          )}
+        >
+          {title && (
+            <h2
+              id={titleId}
+              className={cn(
+                'text-sm font-bold md:text-base',
+                headerOnPhoto ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]' : 'text-ink',
+              )}
+            >
+              {title}
+            </h2>
+          )}
+          {showClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className={cn(
+                'ml-auto flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-full p-1.5 transition-colors',
+                headerOnPhoto
+                  ? 'border border-white/25 bg-black/35 text-white backdrop-blur-md hover:bg-black/55'
+                  : 'text-ink-muted hover:bg-surface hover:text-ink',
+              )}
+              aria-label={t('Κλείσιμο', 'Close')}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      )}
+      <div className={cn(flush ? 'text-xs leading-relaxed font-medium' : 'text-xs font-medium leading-relaxed text-ink-muted')}>
+        {children}
+      </div>
+    </>
+  );
+
   return createPortal(
     // Stop React portal synthetic event bubbling so modals mounted inside clickable cards never trigger card navigation.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
@@ -69,6 +124,7 @@ export function Modal({
       onPointerDown={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
       onTouchEnd={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
     >
       <button
         type="button"
@@ -83,40 +139,23 @@ export function Modal({
         data-modal-panel=""
         data-cover-tone={coverTone}
         className={cn(
-          'relative w-full min-h-0 max-h-[90vh] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-surface-raised text-ink shadow-soft-lg outline-none',
-          flush ? 'p-0' : 'p-4',
+          'relative w-full min-h-0 max-h-[90vh] overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl border border-border bg-surface-raised text-ink shadow-soft-lg outline-none',
+          edgeToEdge ? 'p-0' : 'p-4',
           'animate-in zoom-in-95 fade-in duration-200 motion-reduce:animate-none',
           SIZE_CLASSES[size],
           className,
         )}
       >
-        {(title || showClose) && (
-          <div
-            className={cn(
-              'flex items-start justify-between gap-3',
-              flush ? 'absolute inset-x-0 top-0 z-20 p-4' : 'mb-4',
-            )}
-          >
-            {title && (
-              <h2 id={titleId} className="text-sm md:text-base font-bold text-ink">
-                {title}
-              </h2>
-            )}
-            {showClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="ml-auto rounded-full p-1.5 min-h-8 min-w-8 flex items-center justify-center shrink-0 text-ink-muted hover:bg-surface hover:text-ink transition-colors"
-                aria-label={t('Κλείσιμο', 'Close')}
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
+        {flush ? (
+          headerAndBody
+        ) : backdrop ? (
+          <div className="relative min-h-full overflow-hidden p-4">
+            {backdrop}
+            <div className="relative z-10">{headerAndBody}</div>
           </div>
+        ) : (
+          headerAndBody
         )}
-        <div className={cn(flush ? 'text-xs leading-relaxed font-medium' : 'text-xs leading-relaxed font-medium text-ink-muted')}>
-          {children}
-        </div>
       </div>
     </div>,
     document.body,

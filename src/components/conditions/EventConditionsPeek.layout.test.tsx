@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import { MemoryRouter } from 'react-router-dom';
 import { LanguageProvider } from '../../lib/LanguageProvider';
 import { authoredEvents } from '../../data/mockEvents';
+import { useStore } from '../../store';
 import { EventConditionsPeek } from './EventConditionsChip';
 
 vi.mock('./EventConditionsPanel', () => ({
@@ -43,6 +44,7 @@ describe('«Πριν πας» photo sheet', () => {
   afterEach(() => {
     document.body.replaceChildren();
     vi.unstubAllGlobals();
+    useStore.getState().setConditionsCoverTheme('sampled');
   });
 
   it('fills the modal edge-to-edge and exposes a sampled cover tone', () => {
@@ -104,5 +106,24 @@ describe('«Πριν πας» photo sheet', () => {
     expect(footer.textContent).toMatch(/Άνοιγμα εκδήλωσης|Open event/);
     unmount();
     vi.unstubAllGlobals();
+  });
+
+  it('photo-band Peek uses the Animus backdrop header and still allows vertical scroll', () => {
+    useStore.getState().setConditionsCoverTheme('photo-band');
+    const { unmount } = mount(<EventConditionsPeek event={yoga} open onClose={() => {}} />);
+    const modal = document.querySelector('[data-modal-panel]') as HTMLElement;
+    expect(modal.className.split(/\s+/)).toContain('p-0');
+    expect(modal.className.split(/\s+/)).toContain('overflow-y-auto');
+    expect(modal.querySelector('h2')?.className).toMatch(/text-white/);
+
+    const backdrop = document.querySelector('[data-conditions-backdrop]') as HTMLElement;
+    expect(backdrop.getAttribute('data-cover-presentation')).toBe('photo-band');
+    expect(backdrop.className).toContain('inset-x-0');
+
+    const deck = document.querySelector('[data-conditions-deck]') as HTMLElement;
+    expect(deck.getAttribute('data-cover-presentation')).toBe('photo-band');
+    const swipeViewport = modal.querySelector('[data-conditions-swipe-viewport]') as HTMLElement;
+    expect(swipeViewport.className.split(/\s+/)).not.toContain('touch-pan-y');
+    unmount();
   });
 });

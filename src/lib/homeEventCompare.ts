@@ -14,6 +14,7 @@ import {
   forecastAt,
   forecastMatchingRequest,
   weatherKind,
+  worstHourBetween,
   WEATHER_LABEL,
   type Forecast,
 } from './conditions/weather';
@@ -307,10 +308,17 @@ export function buildHomeEventCompare(
   const rains: CompareCell[] = [];
   const leaves: CompareCell[] = [];
 
+  const originBound = ctx.origin
+    ? forecastMatchingRequest(ctx.originForecast ?? null, ctx.origin.lat, ctx.origin.lng)
+    : ctx.originForecast ?? null;
+
   events.forEach((event, index) => {
-    const start = getEventDateRange(event)?.start ?? null;
+    const range = getEventDateRange(event);
+    const start = range?.start ?? null;
     const travel = travelFor(event, ctx, index, start);
-    const hour = start ? forecastAt(forecastForCompareSlot(event, ctx.forecasts[index]), start) : null;
+    const forecast = forecastForCompareSlot(event, ctx.forecasts[index]);
+    const hour = start ? forecastAt(forecast, start) : null;
+    const worstHour = start && range?.end ? worstHourBetween(forecast, start, range.end) : hour;
     commutes.push(commuteCell(travel));
     traffics.push(trafficCell(travel));
     weathers.push(weatherCell(hour));
@@ -318,7 +326,7 @@ export function buildHomeEventCompare(
     seats.push(seatsCell(event, ctx.groups));
     settings.push(settingCell(event));
     rains.push(rainCell(hour));
-    leaves.push(leaveCell(start, travel, ctx.now, hour, ctx.originForecast));
+    leaves.push(leaveCell(start, travel, ctx.now, worstHour, originBound));
   });
 
   const athensFallback = Boolean(ctx.origin) && !ctx.originFromUser;

@@ -51,14 +51,34 @@ function staticCspHeaders(env: Record<string, string>): Plugin {
   };
 }
 
+function disableViteClientWs(): Plugin {
+  return {
+    name: 'nakamas-disable-vite-client-ws',
+    apply: 'serve',
+    transform(code, id) {
+      if (id.includes('vite/dist/client/client.mjs')) {
+        return code.replace('transport.connect(createHMRHandler(handleMessage));', '/* HMR WS disabled in preview */');
+      }
+      return null;
+    },
+  };
+}
+
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
+  const disableHmr = process.env.DISABLE_HMR === 'true' || Boolean(process.env.APPLET_ID);
   const googleMapsKey =
     env.VITE_GOOGLE_MAPS_API_KEY ||
     env.VITE_GOOGLE_MAPS_PLATFORM_KEY ||
     '';
   return {
-    plugins: [react(), tailwindcss(), staticCspHeaders(env), swAssetList()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      ...(disableHmr ? [disableViteClientWs()] : []),
+      staticCspHeaders(env),
+      swAssetList(),
+    ],
     define: {
       // Security (Ε1): GEMINI_API_KEY is intentionally NOT defined here — it must
       // never be inlined into the client bundle. AI calls go through server.ts

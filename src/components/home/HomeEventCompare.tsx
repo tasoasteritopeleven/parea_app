@@ -1,6 +1,7 @@
 import { Plus, X } from 'lucide-react';
 import { useMemo } from 'react';
 import { HomeWeatherBadge } from './HomeWeatherBadge';
+import { ConditionsCoverThemeToggle } from '../conditions/ConditionsCoverThemeToggle';
 import { useForecast, useMyLocation, useTravelTime } from '../../hooks/useConditions';
 import { useLanguage } from '../../lib/i18n';
 import { getEventDateRange } from '../../lib/eventCalendarExport';
@@ -32,10 +33,12 @@ export function HomeHeroCompareActions({
   compare,
   weatherSize = 'sm',
   weatherClassName,
+  showCoverTheme = false,
 }: {
   compare?: HomeHeroCompareProps | null;
   weatherSize?: 'sm' | 'md';
   weatherClassName?: string;
+  showCoverTheme?: boolean;
 }) {
   const { t } = useLanguage();
   const canAdd = Boolean(compare && compare.pinned.length >= 1 && compare.pinned.length < MAX_PINNED_HERO_EVENTS);
@@ -43,6 +46,7 @@ export function HomeHeroCompareActions({
 
   return (
     <div className="flex items-center gap-1.5 shrink-0">
+      {showCoverTheme ? <ConditionsCoverThemeToggle /> : null}
       {showAdd && compare ? (
         <button
           type="button"
@@ -64,26 +68,36 @@ export function HomeHeroCompareActions({
   );
 }
 
-export function HomeHeroAddCompareButton({ compare }: { compare?: HomeHeroCompareProps | null }) {
+export function HomeHeroAddCompareButton({
+  compare,
+  showCoverTheme = false,
+}: {
+  compare?: HomeHeroCompareProps | null;
+  showCoverTheme?: boolean;
+}) {
   const { t } = useLanguage();
-  if (!compare) return null;
-  const canAdd = compare.pinned.length >= 1 && compare.pinned.length < MAX_PINNED_HERO_EVENTS;
-  if (!canAdd && !compare.addMode) return null;
+  const canAdd = Boolean(compare && compare.pinned.length >= 1 && compare.pinned.length < MAX_PINNED_HERO_EVENTS);
+  if (!showCoverTheme && !canAdd && !compare?.addMode) return null;
   return (
-    <button
-      type="button"
-      data-home-compare-add=""
-      aria-pressed={compare.addMode}
-      aria-label={t('Πρόσθεσε εκδήλωση για σύγκριση', 'Add an event to compare')}
-      title={t('Πρόσθεσε εκδήλωση για σύγκριση', 'Add an event to compare')}
-      onClick={compare.onBeginAdd}
-      className={cn(
-        'tap-area inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white shadow-round backdrop-blur-sm transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70',
-        compare.addMode && 'bg-white/30 ring-2 ring-white/70',
-      )}
-    >
-      <Plus className="h-4 w-4" aria-hidden />
-    </button>
+    <div className="flex items-center gap-1.5 shrink-0">
+      {showCoverTheme ? <ConditionsCoverThemeToggle /> : null}
+      {compare && (canAdd || compare.addMode) ? (
+        <button
+          type="button"
+          data-home-compare-add=""
+          aria-pressed={compare.addMode}
+          aria-label={t('Πρόσθεσε εκδήλωση για σύγκριση', 'Add an event to compare')}
+          title={t('Πρόσθεσε εκδήλωση για σύγκριση', 'Add an event to compare')}
+          onClick={compare.onBeginAdd}
+          className={cn(
+            'tap-area inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white shadow-round backdrop-blur-sm transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70',
+            compare.addMode && 'bg-white/30 ring-2 ring-white/70',
+          )}
+        >
+          <Plus className="h-4 w-4" aria-hidden />
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -134,10 +148,7 @@ export function HomeEventCompareStrip({ compare }: { compare: HomeHeroComparePro
   const { forecast: f0 } = useForecast(c0?.lat, c0?.lng);
   const { forecast: f1 } = useForecast(c1?.lat, c1?.lng);
   const { forecast: f2 } = useForecast(c2?.lat, c2?.lng);
-  const { forecast: originForecast } = useForecast(
-    originFromUser ? location.position?.lat : undefined,
-    originFromUser ? location.position?.lng : undefined,
-  );
+  const { forecast: originForecast } = useForecast(origin.lat, origin.lng);
   const t0 = useTravelTime(origin, c0, s0);
   const t1 = useTravelTime(origin, c1, s1);
   const t2 = useTravelTime(origin, c2, s2);

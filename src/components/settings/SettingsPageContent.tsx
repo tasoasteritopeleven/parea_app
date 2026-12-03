@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, Lock, Eye, Globe, CreditCard, LogOut, Smartphone, Download, Laptop, Info, Palette, LayoutGrid, Image as ImageIcon, Ban, Newspaper, Bot, MessageCircle, Search, CloudSun, Activity } from 'lucide-react';
+import { Bell, Lock, Eye, Globe, CreditCard, LogOut, Smartphone, Download, Laptop, Info, Palette, LayoutGrid, Image as ImageIcon, Ban, Newspaper, Bot, MessageCircle, Search, CloudSun, Activity, Layers } from 'lucide-react';
 import { clearLoyaltyData } from '../../lib/loyaltyMetrics';
 import { useUIStore } from '../../store/uiStore';
 import { HomeHeroModeSetting } from './HomeHeroModeSetting';
+import { ConditionsCoverThemeSetting } from './ConditionsCoverThemeSetting';
+import { conditionsCoverThemeLabel } from '../../lib/conditionsCoverThemes';
 import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
 import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 import { EventCard } from '../events/EventCard';
@@ -72,6 +74,7 @@ export default function SettingsPageContent() {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showThemePicker, setShowThemePicker] = useState(false);
   const [showHomeLayout, setShowHomeLayout] = useState(false);
+  const [showCoverTheme, setShowCoverTheme] = useState(false);
   const [showCardImage, setShowCardImage] = useState(false);
   const cardImage = useDiscoverCardImageDepth();
   const cardConditions = useUIStore((st) => st.cardConditions);
@@ -82,6 +85,7 @@ export default function SettingsPageContent() {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [settingsSearch, setSettingsSearch] = useState('');
   const homeHeroMode = useStore((s) => s.homeHeroMode);
+  const conditionsCoverTheme = useStore((s) => s.conditionsCoverTheme);
   const aiHintsHidden = useUIStore((s) => s.aiHintsHidden);
   const setAiHintsHidden = useUIStore((s) => s.setAiHintsHidden);
   const metricsOptOut = useUIStore((s) => s.metricsOptOut);
@@ -89,6 +93,7 @@ export default function SettingsPageContent() {
   const privacySignal = typeof navigator !== 'undefined' && ((navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true || navigator.doNotTrack === '1');
   const themePanelRef = useRef<HTMLDivElement>(null);
   const homeLayoutPanelRef = useRef<HTMLDivElement>(null);
+  const coverThemePanelRef = useRef<HTMLDivElement>(null);
   const availabilityPanelRef = useRef<HTMLDivElement>(null);
   const buddySeekSectionRef = useRef<HTMLDivElement>(null);
   const chatPrivacySectionRef = useRef<HTMLDivElement>(null);
@@ -106,6 +111,10 @@ export default function SettingsPageContent() {
     if (!showHomeLayout) return;
     homeLayoutPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [showHomeLayout]);
+  useEffect(() => {
+    if (!showCoverTheme) return;
+    coverThemePanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [showCoverTheme]);
 
   // Deep-links: ?availability=1 / ?section=buddy-seek / ?section=chat / ?section=chat-icon
   useEffect(() => {
@@ -242,6 +251,7 @@ export default function SettingsPageContent() {
         },
         { icon: Palette, label: t('Εμφάνιση & θέμα', 'Appearance & Theme'), value: language === 'el' ? THEME_LABELS[theme as ThemeId]?.el : THEME_LABELS[theme as ThemeId]?.en, onClick: () => setShowThemePicker(!showThemePicker) },
         { icon: LayoutGrid, label: t('Προβολή αρχικής', 'Home layout'), value: homeHeroMode === 'light' ? t('Σύντομο', 'Compact') : homeHeroMode === 'rich' ? t('Πλήρες', 'Full') : t('Ισορροπημένο', 'Balanced'), onClick: () => setShowHomeLayout(!showHomeLayout) },
+        { icon: Layers, label: t('Εξώφυλλο greeting / Πριν πας', 'Greeting / Before you go cover'), value: t(...conditionsCoverThemeLabel(conditionsCoverTheme)), onClick: () => setShowCoverTheme(!showCoverTheme) },
         { icon: ImageIcon, label: t('Εικόνα κάρτας εκδήλωσης', 'Event card photo'), value: t(...CARD_IMAGE_DEPTH_LABELS[cardImage.depth]), onClick: () => setShowCardImage(!showCardImage) },
         {
           icon: CloudSun,
@@ -406,6 +416,14 @@ export default function SettingsPageContent() {
               <Card className="p-5">
                 <h3 className={cn("font-bold text-sm mb-3", a.head)}>{t('Προβολή αρχικής', 'Home layout')}</h3>
                 <HomeHeroModeSetting />
+              </Card>
+            </div>
+          )}
+          {idx === 0 && showCoverTheme && (
+            <div ref={coverThemePanelRef} className="scroll-mt-24">
+              <Card className="p-5">
+                <h3 className={cn("font-bold text-sm mb-3", a.head)}>{t('Εξώφυλλο greeting / Πριν πας', 'Greeting / Before you go cover')}</h3>
+                <ConditionsCoverThemeSetting />
               </Card>
             </div>
           )}

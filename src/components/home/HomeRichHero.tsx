@@ -10,6 +10,7 @@ import { HomeEventCompareStrip, HomeHeroAddCompareButton, type HomeHeroComparePr
 import { cn } from '../../lib/utils';
 import { ConditionsPhotoBackdrop } from '../conditions/ConditionsPhotoBackdrop';
 import { useCoverTone } from '../../hooks/useCoverTone';
+import { useConditionsCoverTheme } from '../../hooks/useConditionsCoverTheme';
 import type { Event } from '../../types';
 
 export interface HomeRichHeroProps {
@@ -45,7 +46,8 @@ export function HomeRichHero({
   const { t } = useLanguage();
   const navigate = useNavigate();
   const coverTone = useCoverTone(selectedEvent);
-  const lightCover = Boolean(selectedEvent) && coverTone === 'light';
+  const { isPhotoBand } = useConditionsCoverTheme();
+  const lightCover = Boolean(selectedEvent) && !isPhotoBand && coverTone === 'light';
 
   return (
     <motion.div
@@ -63,7 +65,7 @@ export function HomeRichHero({
           <div className={cn(tok.heroBadge, 'hidden md:inline-flex mb-4', HOME_TYPO.heroBadge)}>
             {t('home.hero.badge', 'Νεος τροπος εξοδου')}
           </div>
-          <HomeHeroAddCompareButton compare={compare} />
+          <HomeHeroAddCompareButton compare={compare} showCoverTheme={Boolean(selectedEvent)} />
         </div>
         <h1 className={cn(HOME_TYPO.heroTitle, 'mb-3 md:mb-4 max-w-2xl')}>
           {t('home.hero.title1', 'Βρες παρέα για τις')}{' '}

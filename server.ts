@@ -96,8 +96,20 @@ const __dirname = dirname(__filename);
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const DEV_PREVIEW_ORIGINS = !IS_PRODUCTION
+  ? [
+      process.env.APP_URL,
+      ...(process.env.NG_ALLOWED_HOSTS ?? '')
+        .split(',')
+        .map((h) => h.trim())
+        .filter(Boolean)
+        .map((h) => (h.startsWith('http') ? h : `https://${h}`)),
+    ]
+      .filter((v): v is string => Boolean(v && !v.includes('MY_APP_URL')))
+      .join(',')
+  : '';
 const ORIGIN_POLICY: OriginPolicy = {
-  allowed: parseAllowedOrigins(process.env.ALLOWED_ORIGINS),
+  allowed: parseAllowedOrigins([process.env.ALLOWED_ORIGINS, DEV_PREVIEW_ORIGINS].filter(Boolean).join(',')),
   isProduction: IS_PRODUCTION,
 };
 // Firebase ID-token verification when a project id is configured (server/auth.ts).
@@ -118,11 +130,16 @@ async function startServer() {
   const app = express();
   const httpServer = createHttpServer(app);
   // Socket.IO: same origin-policy as HTTP (was `origin: '*'`).
+  const requestHost = (headers: { host?: string; 'x-forwarded-host'?: string | string[] }) => {
+    const fwd = headers['x-forwarded-host'];
+    const firstFwd = Array.isArray(fwd) ? fwd[0] : fwd?.split(',')[0]?.trim();
+    return (!IS_PRODUCTION && firstFwd) || headers.host;
+  };
   const io = new Server(httpServer, {
     cors: {
       origin: (origin, cb) => cb(null, isOriginAllowed(origin, undefined, ORIGIN_POLICY)),
     },
-    allowRequest: (req, cb) => cb(null, isOriginAllowed(req.headers.origin, req.headers.host, ORIGIN_POLICY)),
+    allowRequest: (req, cb) => cb(null, isOriginAllowed(req.headers.origin, requestHost(req.headers), ORIGIN_POLICY)),
     // Room for a WebRTC offer (Φ29 calls); chat bodies keep their own, much smaller limit.
     maxHttpBufferSize: 32_000,
   });
@@ -135,8 +152,11 @@ async function startServer() {
   const CSP_HEADER = IS_PRODUCTION ? cspHeaderName(cspMode(process.env)) : null;
   const CSP_VALUE = buildCsp(process.env, { reportUri: '/api/csp-report' });
   app.use((req, res, next) => {
-    // Φ27 — only the read-only organizer widget may be framed by other sites.
-    for (const [k, v] of Object.entries(headersForPath(req.path, SECURITY_HEADERS))) res.setHeader(k, v);
+    // Φ27 — only the read-only organizer widget may be framed by other sites (dev preview allows iframe embedding).
+    for (const [k, v] of Object.entries(headersForPath(req.path, SECURITY_HEADERS))) {
+      if (!IS_PRODUCTION && (k === 'X-Frame-Options' || k === 'Cross-Origin-Opener-Policy')) continue;
+      res.setHeader(k, v);
+    }
     if (CSP_HEADER) res.setHeader(CSP_HEADER, cspForPath(CSP_VALUE, req.path));
     next();
   });
@@ -167,7 +187,7 @@ async function startServer() {
   // CORS: same-origin always; cross-origin only from ALLOWED_ORIGINS (and localhost in dev).
   app.use('/api', (req, res, next) => {
     const origin = req.headers.origin;
-    if (!isOriginAllowed(origin, req.headers.host, ORIGIN_POLICY)) {
+    if (!isOriginAllowed(origin, requestHost(req.headers), ORIGIN_POLICY)) {
       return res.status(403).json({ error: 'Origin not allowed' });
     }
     if (origin) {
@@ -959,8 +979,12 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    const disableHmr = process.env.DISABLE_HMR === 'true' || Boolean(process.env.APPLET_ID);
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ...(disableHmr ? { hmr: false, ws: false } : {}),
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

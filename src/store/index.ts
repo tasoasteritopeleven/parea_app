@@ -15,6 +15,11 @@ import { formatPlanWhen } from "../lib/dateLocale";
 import { isLiveCatalogEvent } from "../lib/eventDisplay";
 import { lockedMiniOutingFixtureIds, preserveLockedFixtureDates, withFreshMiniOutingDates, type MapLocation } from "../lib/miniOutings";
 import { applyDefaultCardImageDepthIfUnset } from "../lib/discoverCardImagePreview";
+import {
+  DEFAULT_CONDITIONS_COVER_THEME,
+  isConditionsCoverTheme,
+  type ConditionsCoverTheme,
+} from '../lib/conditionsCoverThemes';
 import { mockUsers, currentUser } from "../data/mockUsers";
 import { mockNotifications } from "../data/mockNotifications";
 import { fetchTicketmasterEvents, isTicketmasterConfigured } from "../services/eventApi";
@@ -80,6 +85,7 @@ export interface CommitmentHold {
 }
 
 export type HomeHeroMode = 'light' | 'balanced' | 'rich';
+export type { ConditionsCoverTheme };
 
 export type ConnectionRequestOutcome = 'sent' | 'accepted' | 'exists' | 'connected' | 'blocked' | 'invalid';
 
@@ -192,6 +198,8 @@ interface AppState extends OutingsSlice {
   setTheme: (theme: string) => void;
   homeHeroMode: HomeHeroMode;
   setHomeHeroMode: (mode: HomeHeroMode) => void;
+  conditionsCoverTheme: ConditionsCoverTheme;
+  setConditionsCoverTheme: (theme: ConditionsCoverTheme) => void;
   events: Event[];
   groups: typeof mockGroups;
   users: typeof mockUsers;
@@ -480,6 +488,8 @@ export const useStore = create<AppState>()(
   setTheme: (theme) => set({ theme }),
   homeHeroMode: 'balanced',
   setHomeHeroMode: (homeHeroMode) => set({ homeHeroMode }),
+  conditionsCoverTheme: DEFAULT_CONDITIONS_COVER_THEME,
+  setConditionsCoverTheme: (conditionsCoverTheme) => set({ conditionsCoverTheme }),
   events: seedEvents(),
   eventsLoading: false,
   eventsSource: 'mock',
@@ -2429,6 +2439,9 @@ export const useStore = create<AppState>()(
             seedMsg.has(r.id) ? { ...r, message: seedMsg.get(r.id) } : r,
           );
         }
+        if (!isConditionsCoverTheme(p.conditionsCoverTheme)) {
+          p.conditionsCoverTheme = DEFAULT_CONDITIONS_COVER_THEME;
+        }
         return p as never;
       },
       storage: createJSONStorage(() => safeStorage),
@@ -2436,6 +2449,7 @@ export const useStore = create<AppState>()(
         savedEvents: state.savedEvents,
         theme: state.theme,
         homeHeroMode: state.homeHeroMode,
+        conditionsCoverTheme: state.conditionsCoverTheme,
         waitlistedEvents: state.waitlistedEvents,
         feedbackSubmitted: state.feedbackSubmitted,
         onboardingCompleted: state.onboardingCompleted,

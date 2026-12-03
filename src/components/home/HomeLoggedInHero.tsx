@@ -19,6 +19,7 @@ import { HomeWeatherBadge } from './HomeWeatherBadge';
 import { HomeEventCompareStrip, HomeHeroCompareActions, type HomeHeroCompareProps } from './HomeEventCompare';
 import { ConditionsPhotoBackdrop } from '../conditions/ConditionsPhotoBackdrop';
 import { useCoverTone } from '../../hooks/useCoverTone';
+import { useConditionsCoverTheme } from '../../hooks/useConditionsCoverTheme';
 import type { Event } from '../../types';
 export interface HomeLoggedInHeroProps {
   greeting: string;
@@ -51,8 +52,10 @@ export function HomeLoggedInHero({
   const currentUser = useStore((s) => s.currentUser);
   const homeHeroMode = useStore((s) => s.homeHeroMode);
   const coverTone = useCoverTone(selectedEvent);
-  const lightCover = Boolean(selectedEvent) && coverTone === 'light';
+  const { isPhotoBand } = useConditionsCoverTheme();
+  const lightCover = Boolean(selectedEvent) && !isPhotoBand && coverTone === 'light';
   const greetingTone = lightCover ? 'text-ink' : selectedEvent ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]' : undefined;
+  const coverToggle = Boolean(selectedEvent);
 
   const firstName = currentUser?.name?.split(' ')[0] || t('φίλε', 'there');
 
@@ -135,7 +138,7 @@ export function HomeLoggedInHero({
               {t('Γειά σου, ', 'Hello, ')}
               {firstName}!
             </h1>
-            <HomeHeroCompareActions compare={compare} weatherSize="sm" />
+            <HomeHeroCompareActions compare={compare} weatherSize="sm" showCoverTheme={coverToggle} />
           </div>
           {searchBlock}
           {compare ? <HomeEventCompareStrip compare={compare} /> : null}
@@ -146,7 +149,7 @@ export function HomeLoggedInHero({
         <div className={cn('relative z-10 space-y-3 md:space-y-5', selectedEvent && 'p-4 md:p-5')}>
           <div className="flex justify-between items-center gap-3">
             <h1 className={cn(h.heroGreeting, 'mb-0 truncate', greetingTone)}>{greeting}</h1>
-            <HomeHeroCompareActions compare={compare} weatherSize="sm" />
+            <HomeHeroCompareActions compare={compare} weatherSize="sm" showCoverTheme={coverToggle} />
           </div>
           <HomeReturnLine className={cn(h.heroMotivation, 'hidden md:block text-sm')} />
           {searchBlock}
@@ -159,7 +162,7 @@ export function HomeLoggedInHero({
           <div className="flex-1">
             <div className="flex items-center justify-between gap-3">
               <h1 className={cn(h.heroGreeting, 'mb-0 truncate', greetingTone)}>{greeting}</h1>
-              <HomeHeroCompareActions compare={compare} weatherSize="sm" weatherClassName="md:hidden" />
+              <HomeHeroCompareActions compare={compare} weatherSize="sm" weatherClassName="md:hidden" showCoverTheme={coverToggle} />
             </div>
             <div className="hidden md:block">
               <HomeReturnLine className={cn(h.heroMotivation, 'text-sm mb-3 mt-2')} fallback={motivation} />

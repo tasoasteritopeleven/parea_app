@@ -7,6 +7,7 @@ import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth
 import type { EventCardImageDepth } from '../../lib/discoverCardImagePreview';
 import type { Event } from '../../types';
 import { useCoverTone } from '../../hooks/useCoverTone';
+import { useConditionsCoverTheme } from '../../hooks/useConditionsCoverTheme';
 import { ConditionsPhotoBackdrop } from './ConditionsPhotoBackdrop';
 import { EventConditionsPanel } from './EventConditionsPanel';
 import { EventConditionsExtendedPanel } from './EventConditionsExtendedPanel';
@@ -24,6 +25,8 @@ interface EventConditionsDeckProps {
   className?: string;
   /** Extra top padding so overlay modal chrome does not cover the title. */
   overlayChrome?: boolean;
+  /** When true, omits the inner rounded card frame & backdrop because the parent Modal renders the photo. */
+  bare?: boolean;
 }
 
 const SWIPE_THRESHOLD_PX = 36;
@@ -56,6 +59,7 @@ export function EventConditionsDeck({
   imageDepth,
   className,
   overlayChrome = false,
+  bare = false,
 }: EventConditionsDeckProps) {
   const { t } = useLanguage();
   const { depth: storedDepth } = useDiscoverCardImageDepth();
@@ -63,9 +67,16 @@ export function EventConditionsDeck({
   const isFullBackdrop = depth === 'full';
   const isCancelled = !isLiveCatalogEvent(event);
   const coverTone = useCoverTone(event);
-  const lightCover = coverTone === 'light';
-  const photoType = isFullBackdrop && !lightCover;
-  const sheetTone = isFullBackdrop ? coverTone : undefined;
+  const { isPhotoBand } = useConditionsCoverTheme();
+  const lightCover = !isPhotoBand && coverTone === 'light';
+  const photoType = isPhotoBand ? isFullBackdrop : isFullBackdrop && !lightCover;
+  const sheetTone = isPhotoBand
+    ? isFullBackdrop
+      ? 'dark'
+      : undefined
+    : isFullBackdrop
+      ? coverTone
+      : undefined;
 
   const [activePane, setActivePane] = useState<0 | 1>(0);
   const [dragOffset, setDragOffset] = useState(0);
@@ -230,20 +241,23 @@ export function EventConditionsDeck({
   return (
     <div
       className={cn(
-        'relative overflow-hidden rounded-2xl border border-border/80 bg-surface-raised shadow-soft',
+        bare
+          ? 'relative'
+          : 'relative overflow-hidden rounded-2xl border border-border/80 bg-surface-raised shadow-soft',
         className,
       )}
       data-conditions-deck=""
       data-image-depth={depth}
-      data-cover-tone={coverTone}
+      data-cover-tone={isPhotoBand ? 'dark' : coverTone}
+      data-cover-presentation={isPhotoBand ? 'photo-band' : 'sampled'}
     >
       {/* Real event cover photo fills the widget with no padded gap */}
-      <ConditionsPhotoBackdrop event={event} depth={depth} grayscale={isCancelled} tone={coverTone} />
+      {!bare && <ConditionsPhotoBackdrop event={event} depth={depth} grayscale={isCancelled} tone={coverTone} />}
 
       <div
         className={cn(
-          'relative z-10 space-y-3',
-          overlayChrome ? 'px-3.5 pb-3.5 pt-14 sm:px-4 sm:pb-4 sm:pt-16' : 'p-3.5 sm:p-4',
+          bare ? 'space-y-3' : 'relative z-10 space-y-3',
+          !bare && (overlayChrome ? 'px-3.5 pb-3.5 pt-14 sm:px-4 sm:pb-4 sm:pt-16' : 'p-3.5 sm:p-4'),
         )}
       >
         {/* Header row floating cleanly over the top photo band */}

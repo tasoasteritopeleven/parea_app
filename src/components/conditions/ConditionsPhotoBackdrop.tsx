@@ -2,6 +2,8 @@ import { EventCoverImg } from '../common/EventCoverImg';
 import { cn } from '../../lib/utils';
 import type { CoverTone } from '../../lib/coverTone';
 import type { EventCardImageDepth } from '../../lib/discoverCardImagePreview';
+import type { ConditionsCoverTheme } from '../../lib/conditionsCoverThemes';
+import { useConditionsCoverTheme } from '../../hooks/useConditionsCoverTheme';
 import type { Event } from '../../types';
 
 /**
@@ -27,29 +29,42 @@ interface ConditionsPhotoBackdropProps {
   grayscale?: boolean;
   /** Sampled cover tone so the scrim keeps type readable on light and dark photos. */
   tone?: CoverTone;
+  /** Override the persisted Settings theme (tests / explicit Peek layouts). */
+  presentation?: ConditionsCoverTheme;
 }
 
 /**
  * Atmospheric backdrop displaying the selected event's original cover photo
  * behind the «Πριν πας» weather/traffic widget at the active card-image depth.
+ *
+ * Two persisted presentations:
+ * - `sampled`: full-bleed on `full` depth, light or dark scrim from the photo.
+ * - `photo-band`: top-band crop with a fixed black veil and white type.
  */
 export function ConditionsPhotoBackdrop({
   event,
   depth,
   grayscale = false,
   tone = 'dark',
+  presentation,
 }: ConditionsPhotoBackdropProps) {
+  const { theme } = useConditionsCoverTheme();
+  const mode = presentation ?? theme;
+  const photoBand = mode === 'photo-band';
   const isFull = depth === 'full';
-  const light = tone === 'light';
+  const light = !photoBand && tone === 'light';
 
   return (
     <div
       aria-hidden
       data-conditions-backdrop={depth}
-      data-cover-tone={tone}
+      data-cover-tone={photoBand ? 'dark' : tone}
+      data-cover-presentation={mode}
       className={cn(
         'pointer-events-none absolute z-0 overflow-hidden transition-[height] duration-300 ease-out motion-reduce:transition-none',
-        isFull ? 'inset-0' : cn('inset-x-0 top-0', CONDITIONS_BACKDROP_HEIGHT[depth]),
+        photoBand || !isFull
+          ? cn('inset-x-0 top-0', CONDITIONS_BACKDROP_HEIGHT[depth])
+          : 'inset-0',
       )}
     >
       <EventCoverImg
@@ -61,23 +76,29 @@ export function ConditionsPhotoBackdrop({
         )}
       />
 
-      {/* Contrast scrim: dark photo → black veil + white type; light photo → white veil + dark type */}
-      <div
-        className={cn(
-          'absolute inset-0',
-          light
-            ? isFull
-              ? 'bg-gradient-to-b from-white/75 via-white/45 to-white/70'
-              : 'bg-gradient-to-b from-white/70 via-white/30 to-transparent'
-            : isFull
-              ? 'bg-gradient-to-b from-black/60 via-black/30 to-black/60'
-              : 'bg-gradient-to-b from-black/55 via-black/20 to-transparent',
-        )}
-      />
-
-      {/* Smooth feather dissolve into the card canvas for partial height depths */}
-      {!isFull && (
-        <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-surface-raised via-surface-raised/75 to-transparent" />
+      {photoBand ? (
+        <>
+          <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/20 to-transparent" />
+          <div className="absolute inset-0 bg-black/25" />
+        </>
+      ) : (
+        <>
+          <div
+            className={cn(
+              'absolute inset-0',
+              light
+                ? isFull
+                  ? 'bg-gradient-to-b from-white/75 via-white/45 to-white/70'
+                  : 'bg-gradient-to-b from-white/70 via-white/30 to-transparent'
+                : isFull
+                  ? 'bg-gradient-to-b from-black/60 via-black/30 to-black/60'
+                  : 'bg-gradient-to-b from-black/55 via-black/20 to-transparent',
+            )}
+          />
+          {!isFull && (
+            <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-surface-raised via-surface-raised/75 to-transparent" />
+          )}
+        </>
       )}
     </div>
   );

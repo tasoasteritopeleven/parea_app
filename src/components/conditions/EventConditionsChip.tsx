@@ -3,13 +3,17 @@ import { useNavigate } from 'react-router-dom';
 import { CloudSun } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { useCoverTone } from '../../hooks/useCoverTone';
+import { useConditionsCoverTheme } from '../../hooks/useConditionsCoverTheme';
+import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 import { useLanguage } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
 import { getEventDateRange } from '../../lib/eventCalendarExport';
+import { isLiveCatalogEvent } from '../../lib/eventDisplay';
 import { eventSetting } from '../../lib/conditions/setting';
 import { forecastAt, weatherKind, WEATHER_LABEL } from '../../lib/conditions/weather';
 import { useForecast } from '../../hooks/useConditions';
 import type { Event } from '../../types';
+import { ConditionsPhotoBackdrop } from './ConditionsPhotoBackdrop';
 import { EventConditionsDeck } from './EventConditionsDeck';
 import { WeatherIcon } from './WeatherIcon';
 
@@ -102,6 +106,61 @@ export function EventConditionsPeek({
   const { t } = useLanguage();
   const navigate = useNavigate();
   const coverTone = useCoverTone(event);
+  const { isPhotoBand } = useConditionsCoverTheme();
+  const { depth } = useDiscoverCardImageDepth();
+  const isCancelled = !isLiveCatalogEvent(event);
+  const openEvent = () => {
+    onClose();
+    if (inPage) {
+      window.setTimeout(() => document.getElementById('conditions')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+    } else {
+      navigate(`/events/${event.id}#conditions`);
+    }
+  };
+  const footer = (
+    <button
+      type="button"
+      onClick={openEvent}
+      data-conditions-open-event=""
+      className={cn(
+        'inline-flex min-h-9 w-full items-center justify-center rounded-full border text-xs font-bold',
+        isPhotoBand
+          ? 'border-white/30 bg-surface-raised/90 text-ink shadow-soft backdrop-blur-md hover:bg-surface-raised'
+          : 'border-border text-ink hover:bg-surface',
+      )}
+    >
+      {inPage ? t('Δες το στη σελίδα', 'See it on the page') : t('Άνοιγμα εκδήλωσης', 'Open event')}
+    </button>
+  );
+
+  if (isPhotoBand) {
+    return (
+      <Modal
+        open={open}
+        onClose={onClose}
+        title={t('Πριν πας', 'Before you go')}
+        size="lg"
+        backdrop={
+          <ConditionsPhotoBackdrop
+            event={event}
+            depth={depth}
+            grayscale={isCancelled}
+            presentation="photo-band"
+          />
+        }
+        headerOnPhoto
+      >
+        <EventConditionsDeck
+          event={event}
+          compact
+          bare
+          headerLeft={<p className="text-sm font-bold">{event.title}</p>}
+          footer={footer}
+        />
+      </Modal>
+    );
+  }
+
   return (
     <Modal
       open={open}
@@ -118,23 +177,7 @@ export function EventConditionsPeek({
         overlayChrome
         className="rounded-none border-0 shadow-none"
         headerLeft={<p className="text-sm font-bold">{event.title}</p>}
-        footer={
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              if (inPage) {
-                window.setTimeout(() => document.getElementById('conditions')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
-              } else {
-                navigate(`/events/${event.id}#conditions`);
-              }
-            }}
-            data-conditions-open-event=""
-            className="inline-flex min-h-9 w-full items-center justify-center rounded-full border border-border text-xs font-bold text-ink hover:bg-surface"
-          >
-            {inPage ? t('Δες το στη σελίδα', 'See it on the page') : t('Άνοιγμα εκδήλωσης', 'Open event')}
-          </button>
-        }
+        footer={footer}
       />
     </Modal>
   );

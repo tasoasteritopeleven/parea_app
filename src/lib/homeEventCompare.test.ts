@@ -282,6 +282,87 @@ describe('buildHomeEventCompare', () => {
     expect(leave.betterIndexes).toEqual([0]);
   });
 
+  it('still applies an Athens rain buffer when location is off and the venue is dry', () => {
+    const start = new Date(2026, 11, 6, 19, 0);
+    const travel = estimateTravel(HOME_COMPARE_ORIGIN, { lat: far.lat!, lng: far.lng! }, start);
+    expect(travel.mode).toBe('drive');
+    const extra = rainDelayMinutes(travel, true);
+    expect(extra).toBeGreaterThan(0);
+    const leaveAt = leaveBy(start, travel.minutes);
+    const dryHour = hour(hourKey(start), { rainChance: 5, code: 1 });
+    const wetAthensHour = hour(hourKey(leaveAt), { rainChance: 82, rainMm: 2.4, code: 63 });
+    const wetAthens: Forecast = {
+      lat: HOME_COMPARE_ORIGIN.lat,
+      lng: HOME_COMPARE_ORIGIN.lng,
+      fetchedAt: start.getTime(),
+      current: wetAthensHour,
+      hours: [wetAthensHour],
+      days: [],
+    };
+    const table = buildHomeEventCompare([far, indoor], {
+      now,
+      origin: HOME_COMPARE_ORIGIN,
+      originFromUser: false,
+      originForecast: wetAthens,
+      groups: [],
+      forecasts: [
+        forecastFor(start, { rainChance: 5, code: 1 }, far.lat, far.lng),
+        forecastFor(start, { rainChance: 4, code: 1 }, indoor.lat, indoor.lng),
+      ],
+    });
+    const leave = table.rows.find((row) => row.id === 'leave')!;
+    const rain = table.rows.find((row) => row.id === 'rain')!;
+    const dryLeave = rainAdjustedLeaveBy(start, travel, dryHour);
+    const buffered = rainAdjustedLeaveBy(start, travel, dryHour, wetAthensHour);
+    expect(buffered.getTime()).toBe(leaveBy(start, travel.minutes + extra).getTime());
+    expect(buffered.getTime()).toBeLessThan(dryLeave.getTime());
+    expect(rain.cells[0].el).toBe('5%');
+    expect(leave.cells[0].el.startsWith(hmFor(buffered))).toBe(true);
+    expect(leave.cells[0].el.startsWith(hmFor(dryLeave))).toBe(false);
+  });
+
+  it('keeps start-hour weather/rain rows but leave-by uses the wettest hour in the outing', () => {
+    const start = new Date(2026, 11, 6, 19, 0);
+    const later = new Date(2026, 11, 6, 20, 0);
+    const dryStart = hour(hourKey(start), { rainChance: 8, code: 1, tempC: 17 });
+    const wetLater = hour(hourKey(later), { rainChance: 88, rainMm: 3, code: 63, tempC: 14 });
+    const mixed: Forecast = {
+      lat: far.lat!,
+      lng: far.lng!,
+      fetchedAt: start.getTime(),
+      current: dryStart,
+      hours: [dryStart, wetLater],
+      days: [],
+    };
+    const travel = estimateTravel(HOME_COMPARE_ORIGIN, { lat: far.lat!, lng: far.lng! }, start);
+    const extra = rainDelayMinutes(travel, true);
+    expect(extra).toBeGreaterThan(0);
+
+    const table = buildHomeEventCompare([far, indoor], {
+      now,
+      origin: HOME_COMPARE_ORIGIN,
+      originFromUser: false,
+      groups: [],
+      forecasts: [
+        mixed,
+        forecastFor(start, { rainChance: 6, code: 1 }, indoor.lat, indoor.lng),
+      ],
+    });
+    const weather = table.rows.find((row) => row.id === 'weather')!;
+    const rain = table.rows.find((row) => row.id === 'rain')!;
+    const leave = table.rows.find((row) => row.id === 'leave')!;
+    expect(rain.cells[0].el).toBe('8%');
+    expect(weather.cells[0].el).toContain('17°');
+    expect(rain.cells[0].el).not.toBe('88%');
+
+    const startOnlyLeave = rainAdjustedLeaveBy(start, travel, dryStart);
+    const worstLeave = rainAdjustedLeaveBy(start, travel, wetLater);
+    expect(worstLeave.getTime()).toBe(leaveBy(start, travel.minutes + extra).getTime());
+    expect(worstLeave.getTime()).toBeLessThan(startOnlyLeave.getTime());
+    expect(leave.cells[0].el.startsWith(hmFor(worstLeave))).toBe(true);
+    expect(leave.cells[0].el.startsWith(hmFor(startOnlyLeave))).toBe(false);
+  });
+
   it('drops the first of three pins without keeping that venue forecast on the next outing', () => {
     const start = new Date(2026, 11, 6, 19, 0);
     const concert = eventAt('concert', {
