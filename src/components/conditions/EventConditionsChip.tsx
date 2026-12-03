@@ -129,6 +129,7 @@ export function EventConditionsPeek({
                 navigate(`/events/${event.id}#conditions`);
               }
             }}
+            data-conditions-open-event=""
             className="inline-flex min-h-9 w-full items-center justify-center rounded-full border border-border text-xs font-bold text-ink hover:bg-surface"
           >
             {inPage ? t('Δες το στη σελίδα', 'See it on the page') : t('Άνοιγμα εκδήλωσης', 'Open event')}

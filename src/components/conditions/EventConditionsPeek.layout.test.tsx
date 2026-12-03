@@ -11,7 +11,11 @@ vi.mock('./EventConditionsPanel', () => ({
   EventConditionsPanel: () => <p data-summary-copy="">Κρύο 2°</p>,
 }));
 vi.mock('./EventConditionsExtendedPanel', () => ({
-  EventConditionsExtendedPanel: () => <p>extended</p>,
+  EventConditionsExtendedPanel: () => (
+    <div data-extended-copy="" style={{ minHeight: '160vh' }}>
+      <p>extended forecast</p>
+    </div>
+  ),
 }));
 
 const yoga = authoredEvents.find((e) => e.id === 'e6')!;
@@ -38,6 +42,7 @@ function mount(node: ReactNode) {
 describe('«Πριν πας» photo sheet', () => {
   afterEach(() => {
     document.body.replaceChildren();
+    vi.unstubAllGlobals();
   });
 
   it('fills the modal edge-to-edge and exposes a sampled cover tone', () => {
@@ -60,5 +65,37 @@ describe('«Πριν πας» photo sheet', () => {
     expect(backdrop?.getAttribute('data-conditions-backdrop')).toBe('full');
     expect(backdrop?.className).toMatch(/\binset-0\b/);
     unmount();
+  });
+
+  it('lets a phone-sized Extended sheet scroll to the Open event footer', () => {
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 667);
+    const { unmount } = mount(<EventConditionsPeek event={yoga} open onClose={() => {}} />);
+    const panel = document.querySelector('[data-modal-panel]') as HTMLElement;
+    const classes = panel.className.split(/\s+/);
+    expect(classes).toContain('p-0');
+    expect(classes).toContain('overflow-y-auto');
+    expect(classes).not.toContain('overflow-hidden');
+    expect(classes).toContain('max-h-[90vh]');
+
+    const extendedTab = Array.from(panel.querySelectorAll('[role="tab"]')).find(
+      (tab) => tab.getAttribute('aria-selected') === 'false',
+    ) as HTMLButtonElement;
+    flushSync(() => extendedTab.click());
+    expect(panel.querySelector('[data-extended-copy]')).toBeTruthy();
+
+    const footer = panel.querySelector('[data-conditions-open-event]') as HTMLButtonElement;
+    expect(footer).toBeTruthy();
+    Object.defineProperty(panel, 'clientHeight', { configurable: true, value: 600 });
+    Object.defineProperty(panel, 'scrollHeight', { configurable: true, value: 1800 });
+    footer.scrollIntoView = () => {
+      panel.scrollTop = panel.scrollHeight - panel.clientHeight;
+    };
+    footer.scrollIntoView();
+    expect(panel.scrollTop).toBe(1200);
+    expect(panel.contains(footer)).toBe(true);
+    expect(footer.textContent).toMatch(/Άνοιγμα εκδήλωσης|Open event/);
+    unmount();
+    vi.unstubAllGlobals();
   });
 });

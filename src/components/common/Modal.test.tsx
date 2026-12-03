@@ -101,4 +101,26 @@ describe('Modal keyboard with the overlay stack', () => {
     container.remove();
     if (offset) Object.defineProperty(HTMLElement.prototype, 'offsetParent', offset);
   });
+
+  it('keeps overflow-y-auto on a flush photo sheet so tall content can scroll', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    flushSync(() =>
+      root.render(
+        <LanguageProvider>
+          <Modal open onClose={() => {}} title="Πριν πας" flush>
+            <div style={{ height: 1600 }}>Tall</div>
+          </Modal>
+        </LanguageProvider>,
+      ),
+    );
+    const panel = document.body.querySelector('[data-modal-panel]') as HTMLElement;
+    const classes = panel.className.split(/\s+/);
+    expect(classes).toContain('p-0');
+    expect(classes).toContain('overflow-y-auto');
+    expect(classes).not.toContain('overflow-hidden');
+    flushSync(() => root.unmount());
+    container.remove();
+  });
 });

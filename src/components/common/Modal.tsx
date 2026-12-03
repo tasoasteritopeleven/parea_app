@@ -84,7 +84,7 @@ export function Modal({
         data-cover-tone={coverTone}
         className={cn(
           'relative w-full max-h-[90vh] overflow-y-auto rounded-2xl border border-border bg-surface-raised text-ink shadow-soft-lg outline-none',
-          flush ? 'overflow-hidden p-0' : 'p-4',
+          flush ? 'p-0' : 'p-4',
           'animate-in zoom-in-95 fade-in duration-200 motion-reduce:animate-none',
           SIZE_CLASSES[size],
           className,
