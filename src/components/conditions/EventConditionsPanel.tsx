@@ -19,6 +19,7 @@ import { dayOf, daysUntilForecast, forecastAt, hourKey, weatherKind, WEATHER_LAB
 import { useForecast, useMyLocation, useTravelTime } from '../../hooks/useConditions';
 import { canOpenConversation } from '../../lib/chatPermissions';
 import { dateProposalMessage } from '../../lib/conditions/dateProposal';
+import { chatSendError } from '../../lib/chatSend';
 import type { Event } from '../../types';
 import { WeatherIcon } from './WeatherIcon';
 
@@ -152,7 +153,7 @@ export function EventConditionsPanel({
     const question = t(`Νέα ημερομηνία για «${event.title}»;`, `New date for “${event.title}”?`);
     const dateLabels = alternatives.map((s) => slotWhen(s.start, language));
     const { body, options } = dateProposalMessage(question, dateLabels);
-    sendRichMessage({
+    const sent = sendRichMessage({
       conversationId,
       senderId: me.id,
       body,
@@ -163,6 +164,11 @@ export function EventConditionsPanel({
         options,
       },
     });
+    const sendErr = chatSendError(sent);
+    if (sendErr) {
+      toast.error(t(sendErr.el, sendErr.en));
+      return;
+    }
     toast.success(t('Η πρόταση μπήκε στη συνομιλία της παρέας', 'The proposal is in your group chat'));
   };
 

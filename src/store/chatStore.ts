@@ -18,8 +18,15 @@ import { addGroupRoomMember, ensureDirectRoom, ensureGroupRoom, syncGroupAdmissi
 import { isFirebaseConfigured as isFirebaseChatEnabled } from '../lib/firebaseConfig';
 import { SYS_COORDINATION_UNLOCKED, SYS_DM_UNLOCKED } from '../lib/chatSystemCopy';
 import { MAX_POPUP_WINDOWS, desktopPopupSlots, popupMaxFromViewport } from '../lib/popupChatLayout';
+import {
+  acceptChatSend,
+  chatSendBlockedReason,
+  rejectChatSend,
+  type ChatSendResult,
+} from '../lib/chatSend';
 
 export { MAX_POPUP_WINDOWS };
+export type { ChatSendResult };
 
 export interface ChatReport {
   id: string;
@@ -65,8 +72,8 @@ interface ChatState {
   closeConversation: (id: string) => void;
   minimizeConversation: (id: string) => void;
   fitActiveWindowsToViewport: (viewportWidth: number) => void;
-  sendMessage: (conversationId: string, body: string, senderId: string) => void;
-  sendRichMessage: (input: SendRichMessageInput) => string;
+  sendMessage: (conversationId: string, body: string, senderId: string) => ChatSendResult;
+  sendRichMessage: (input: SendRichMessageInput) => ChatSendResult;
   /** Φ17 — inbound message (simulated/peer): appends + bumps unreadCount. */
   receiveMessage: (conversationId: string, body: string, senderId: string, type?: ChatMessage['type']) => void;
   toggleReaction: (messageId: string, emoji: string, userId: string) => void;
@@ -199,12 +206,13 @@ export const useChatStore = create<ChatState>()(
         })),
 
       sendMessage: (conversationId, body, senderId) => {
-        get().sendRichMessage({ conversationId, senderId, body, type: 'text' });
+        return get().sendRichMessage({ conversationId, senderId, body, type: 'text' });
       },
 
       sendRichMessage: (input) => {
         const conv = get().conversations.find((c) => c.id === input.conversationId);
-        if (conv && (conv.status === 'frozen' || conv.status === 'reported')) return '';
+        const blocked = chatSendBlockedReason(conv?.status);
+        if (blocked) return rejectChatSend(blocked);
         const id = `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         const createdAt = new Date().toISOString();
         const msg: ChatMessage = {
@@ -252,7 +260,7 @@ export const useChatStore = create<ChatState>()(
             emitChatMessage(input.conversationId, input.senderId, wireBody);
           });
         }
-        return id;
+        return acceptChatSend(id);
       },
 
       receiveMessage: (conversationId, body, senderId, type = 'text') => {

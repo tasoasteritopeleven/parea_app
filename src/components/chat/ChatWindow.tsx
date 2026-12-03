@@ -11,6 +11,7 @@ import {
   Images,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { chatSendError } from '../../lib/chatSend';
 import { useLanguage } from '../../lib/i18n';
 import { useChatStore } from '../../store/chatStore';
 import { useStore } from '../../store';
@@ -442,12 +443,17 @@ export function ChatWindow({
           <QuickReplies
             onSelect={(q) => {
               if (!viewer || !perm.canSend) return;
-              sendRichMessage({
+              const sent = sendRichMessage({
                 conversationId: conversation.id,
                 senderId: viewer.id,
                 body: q,
                 replyTo: replyTo ?? undefined,
               });
+              const sendErr = chatSendError(sent);
+              if (sendErr) {
+                toast.error(t(sendErr.el, sendErr.en));
+                return;
+              }
               setReplyTo(null);
             }}
             disabled={!perm.canSend}
@@ -464,7 +470,7 @@ export function ChatWindow({
               onClearReply={() => setReplyTo(null)}
               onSendText={(body, meta) => {
                 if (!viewer) return;
-                sendRichMessage({
+                const sent = sendRichMessage({
                   conversationId: conversation.id,
                   senderId: viewer.id,
                   body,
@@ -472,12 +478,17 @@ export function ChatWindow({
                   tags: meta.tags,
                   mentions: meta.mentions,
                 });
+                const sendErr = chatSendError(sent);
+                if (sendErr) {
+                  toast.error(t(sendErr.el, sendErr.en));
+                  return;
+                }
                 setText('');
                 setReplyTo(null);
               }}
               onSendMedia={(media, caption) => {
                 if (!viewer) return;
-                sendRichMessage({
+                const sent = sendRichMessage({
                   conversationId: conversation.id,
                   senderId: viewer.id,
                   body: caption ?? media.label ?? '',
@@ -485,17 +496,26 @@ export function ChatWindow({
                   media,
                   replyTo: replyTo ?? undefined,
                 });
+                const sendErr = chatSendError(sent);
+                if (sendErr) {
+                  toast.error(t(sendErr.el, sendErr.en));
+                  return;
+                }
                 setReplyTo(null);
               }}
               onSendPoll={(poll) => {
                 if (!viewer) return;
-                sendRichMessage({
+                const sent = sendRichMessage({
                   conversationId: conversation.id,
                   senderId: viewer.id,
                   body: poll.question,
                   type: 'poll',
                   poll,
                 });
+                const sendErr = chatSendError(sent);
+                if (sendErr) {
+                  toast.error(t(sendErr.el, sendErr.en));
+                }
               }}
             />
           ) : (

@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { toast } from "sonner";
+import { chatSendError } from "../../lib/chatSend";
 import { useLanguage } from "../../lib/i18n";
 import { useGroupChatContrast } from "../../hooks/useGroupChatContrast";
 import { cn } from "../../lib/utils";
@@ -650,12 +651,17 @@ export default function GroupChatPageContent() {
               onSelect={(q) => {
                 if (!currentUser || !canSend) return;
                 const convId = conversationId ?? `conv_${group.id}`;
-                sendRichMessage({
+                const sent = sendRichMessage({
                   conversationId: convId,
                   senderId: currentUser.id,
                   body: q,
                   replyTo: replyTo ?? undefined,
                 });
+                const sendErr = chatSendError(sent);
+                if (sendErr) {
+                  toast.error(t(sendErr.el, sendErr.en));
+                  return;
+                }
                 setReplyTo(null);
                 scrollToBottom();
               }}
@@ -672,7 +678,7 @@ export default function GroupChatPageContent() {
               onSendText={(body, meta) => {
                 if (!currentUser) return;
                 const convId = conversationId ?? `conv_${group.id}`;
-                sendRichMessage({
+                const sent = sendRichMessage({
                   conversationId: convId,
                   senderId: currentUser.id,
                   body,
@@ -680,6 +686,11 @@ export default function GroupChatPageContent() {
                   tags: meta.tags,
                   mentions: meta.mentions,
                 });
+                const sendErr = chatSendError(sent);
+                if (sendErr) {
+                  toast.error(t(sendErr.el, sendErr.en));
+                  return;
+                }
                 setNewMessage("");
                 setReplyTo(null);
                 scrollToBottom();
@@ -687,7 +698,7 @@ export default function GroupChatPageContent() {
               onSendMedia={(media, caption) => {
                 if (!currentUser) return;
                 const convId = conversationId ?? `conv_${group.id}`;
-                sendRichMessage({
+                const sent = sendRichMessage({
                   conversationId: convId,
                   senderId: currentUser.id,
                   body: caption ?? media.label ?? "",
@@ -695,19 +706,29 @@ export default function GroupChatPageContent() {
                   media,
                   replyTo: replyTo ?? undefined,
                 });
+                const sendErr = chatSendError(sent);
+                if (sendErr) {
+                  toast.error(t(sendErr.el, sendErr.en));
+                  return;
+                }
                 setReplyTo(null);
                 scrollToBottom();
               }}
               onSendPoll={(poll) => {
                 if (!currentUser) return;
                 const convId = conversationId ?? `conv_${group.id}`;
-                sendRichMessage({
+                const sent = sendRichMessage({
                   conversationId: convId,
                   senderId: currentUser.id,
                   body: poll.question,
                   type: "poll",
                   poll,
                 });
+                const sendErr = chatSendError(sent);
+                if (sendErr) {
+                  toast.error(t(sendErr.el, sendErr.en));
+                  return;
+                }
                 scrollToBottom();
               }}
             />

@@ -7,6 +7,7 @@ import { useFittedOpenConversation } from '../../hooks/useFittedOpenConversation
 import { useStore } from '../../store';
 import type { ChatStory } from '../../types/chat';
 import { STORY_BG_GRADIENTS } from '../../lib/chatMediaCatalog';
+import { chatSendBlockedReason, chatSendError } from '../../lib/chatSend';
 import { fileToResizedDataUrl, imageErrorText } from '../../lib/imageResize';
 import { Modal } from '../common/Modal';
 import { cn } from '../../lib/utils';
@@ -28,6 +29,10 @@ export function ChatStoriesStrip({
   const reactToStory = useChatStore((s) => s.reactToStory);
   const addStory = useChatStore((s) => s.addStory);
   const sendRichMessage = useChatStore((s) => s.sendRichMessage);
+  const conversation = useChatStore((s) =>
+    conversationId ? s.conversations.find((c) => c.id === conversationId) : undefined,
+  );
+  const lockedReason = chatSendBlockedReason(conversation?.status);
   const openConversation = useFittedOpenConversation();
   const ensureDirectConversation = useChatStore((s) => s.ensureDirectConversation);
 
@@ -84,6 +89,10 @@ export function ChatStoriesStrip({
   const handleStoryReply = (e: React.FormEvent) => {
     e.preventDefault();
     if (!viewingStory || !viewer || !replyText.trim()) return;
+    if (lockedReason) {
+      toast.error(t(lockedReason.el, lockedReason.en));
+      return;
+    }
     let targetConvId = conversationId;
     if (!targetConvId) {
       targetConvId =
@@ -95,7 +104,7 @@ export function ChatStoriesStrip({
         }) ?? undefined;
     }
     if (targetConvId) {
-      sendRichMessage({
+      const sent = sendRichMessage({
         conversationId: targetConvId,
         senderId: viewer.id,
         body: replyText.trim(),
@@ -108,6 +117,11 @@ export function ChatStoriesStrip({
           bg: viewingStory.bgGradient,
         },
       });
+      const sendErr = chatSendError(sent);
+      if (sendErr) {
+        toast.error(t(sendErr.el, sendErr.en));
+        return;
+      }
       openConversation(targetConvId);
     }
     setReplyText('');
@@ -287,18 +301,29 @@ export function ChatStoriesStrip({
                   type="text"
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
-                  placeholder={t('Απάντησε στην ιστορία…', 'Reply to story...')}
+                  readOnly={Boolean(lockedReason)}
+                  aria-readonly={Boolean(lockedReason) || undefined}
+                  placeholder={
+                    lockedReason
+                      ? t(lockedReason.el, lockedReason.en)
+                      : t('Απάντησε στην ιστορία…', 'Reply to story...')
+                  }
                   className="flex-1 min-h-9 rounded-full bg-white/15 backdrop-blur-md border border-white/25 px-3.5 text-xs text-white placeholder:text-white/70 focus:outline-none focus:ring-2 focus:ring-white/50"
                 />
                 <button
                   type="submit"
-                  disabled={!replyText.trim()}
+                  disabled={!replyText.trim() || Boolean(lockedReason)}
                   aria-label={t('Αποστολή', 'Send')}
                   className="min-h-9 px-3 rounded-full bg-white text-gray-900 font-bold text-xs flex items-center gap-1 disabled:opacity-50"
                 >
                   <Send className="w-3.5 h-3.5" />
                 </button>
               </form>
+              {lockedReason ? (
+                <p className="text-center text-2xs font-semibold text-white/80">
+                  {t(lockedReason.el, lockedReason.en)}
+                </p>
+              ) : null}
             </div>
           </div>
         </div>

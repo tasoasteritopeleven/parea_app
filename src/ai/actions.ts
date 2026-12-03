@@ -8,6 +8,7 @@ import { format, parseISO } from 'date-fns';
 import { formatPlanWhen } from '../lib/dateLocale';
 import { useStore, DEFAULT_USER_SETTINGS, type HomeHeroMode, type UserSettings } from '../store';
 import { useChatStore } from '../store/chatStore';
+import { chatSendError } from '../lib/chatSend';
 import { useLanguageStore } from '../store/languageStore';
 import type { Event, Group } from '../types';
 import { THEME_IDS, THEME_LABELS, isDarkTheme, type ThemeId } from '../lib/themes';
@@ -773,7 +774,9 @@ const messageAction: CopilotAction = {
       meetingPoint: target.group.meetingPoint,
       selfUserId: s.currentUser.id,
     });
-    chat.sendMessage(conversationId, text, s.currentUser.id);
+    const sent = chat.sendMessage(conversationId, text, s.currentUser.id);
+    const sendErr = chatSendError(sent);
+    if (sendErr) return fail(sendErr.el, sendErr.en);
     return {
       ok: true,
       el: `Στάλθηκε στην ομάδα «${target.event.title}».`,

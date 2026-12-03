@@ -24,6 +24,7 @@ import { useStore } from '../../store';
 import { useChatStore } from '../../store/chatStore';
 import { canOpenConversation } from '../../lib/chatPermissions';
 import { dateProposalMessage } from '../../lib/conditions/dateProposal';
+import { chatSendError } from '../../lib/chatSend';
 import { useLanguage } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
 import { countNoun } from '../../lib/plural';
@@ -357,7 +358,7 @@ export function EventConditionsExtendedPanel({
       formatPlanWhen(hourKey(s.start).slice(0, 10), hm(s.start), language),
     );
     const { body, options } = dateProposalMessage(question, dateLabels);
-    sendRichMessage({
+    const sent = sendRichMessage({
       conversationId,
       senderId: me.id,
       body,
@@ -368,6 +369,11 @@ export function EventConditionsExtendedPanel({
         options,
       },
     });
+    const sendErr = chatSendError(sent);
+    if (sendErr) {
+      toast.error(t(sendErr.el, sendErr.en));
+      return;
+    }
     toast.success(t('Η ψηφοφορία μπήκε στη συνομιλία της παρέας', 'The poll is in your group chat'));
   };
 
