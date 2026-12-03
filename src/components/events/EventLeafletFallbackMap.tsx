@@ -1,8 +1,28 @@
-import { TileLayer, Marker, Popup } from 'react-leaflet';
+import { useEffect } from 'react';
+import { TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { LeafletMapHost, LeafletMapReady } from '../common/LeafletMapHost';
 import { applyBundledLeafletPins } from '../../lib/leafletDefaultIcon';
 import { useLanguage } from '../../lib/i18n';
+
+/** Fullscreen CSS resize does not fire window.resize; Leaflet must be told. */
+export function observeLeafletContainerSize(map: {
+  getContainer: () => HTMLElement;
+  invalidateSize: () => void;
+}): () => void {
+  const container = map.getContainer();
+  const ro = new ResizeObserver(() => {
+    map.invalidateSize();
+  });
+  ro.observe(container);
+  return () => ro.disconnect();
+}
+
+function InvalidateOnResize() {
+  const map = useMap();
+  useEffect(() => observeLeafletContainerSize(map), [map]);
+  return null;
+}
 
 applyBundledLeafletPins();
 
@@ -34,9 +54,11 @@ export default function EventLeafletFallbackMap({
       center={[lat, lng]}
       zoom={15}
       scrollWheelZoom={false}
+      className="isolate"
       style={{ height: '100%', width: '100%' }}
     >
       <LeafletMapReady>
+        <InvalidateOnResize />
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"

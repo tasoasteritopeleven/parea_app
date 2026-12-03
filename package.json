@@ -7,7 +7,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "PORT=3000 tsx server.ts",
+    "dev": "tsx server.ts",
     "dev:client": "vite --port=3000 --host=0.0.0.0",
     "dev:vite": "npm run dev:client",
     "build": "vite build",
@@ -136,6 +136,7 @@
     "tsx": {
       "esbuild": "^0.28.2"
     },
-    "ws": "^8.23.1"
+    "ws": "^8.23.1",
+    "engine.io": "^6.6.12"
   }
 }

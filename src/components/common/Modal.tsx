@@ -63,7 +63,6 @@ export function Modal({
       onPointerDown={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
       onTouchEnd={(e) => e.stopPropagation()}
-      onKeyDown={(e) => e.stopPropagation()}
     >
       <button
         type="button"
@@ -75,6 +74,7 @@ export function Modal({
       <div
         ref={panelRef}
         tabIndex={-1}
+        data-modal-panel=""
         className={cn(
           'relative w-full max-h-[90vh] overflow-y-auto rounded-2xl border border-border bg-surface-raised text-ink shadow-soft-lg p-4 outline-none',
           'animate-in zoom-in-95 fade-in duration-200 motion-reduce:animate-none',

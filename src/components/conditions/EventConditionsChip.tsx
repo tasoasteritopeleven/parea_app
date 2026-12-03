@@ -9,7 +9,7 @@ import { eventSetting } from '../../lib/conditions/setting';
 import { forecastAt, weatherKind, WEATHER_LABEL } from '../../lib/conditions/weather';
 import { useForecast } from '../../hooks/useConditions';
 import type { Event } from '../../types';
-import { EventConditionsPanel } from './EventConditionsPanel';
+import { EventConditionsDeck } from './EventConditionsDeck';
 import { WeatherIcon } from './WeatherIcon';
 
 /**
@@ -82,23 +82,28 @@ export function EventConditionsChip({
         )}
         {labelled && <span className="ml-0.5">{t('Πριν πας', 'Before you go')}</span>}
       </button>
-      <Modal open={open} onClose={() => setOpen(false)} title={t('Πριν πας', 'Before you go')} size="md">
-        <p className="mb-3 text-sm font-bold text-ink">{event.title}</p>
-        <EventConditionsPanel event={event} compact />
-        <button
-          type="button"
-          onClick={() => {
-            setOpen(false);
-            if (inPage) {
-              window.setTimeout(() => document.getElementById('conditions')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
-            } else {
-              navigate(`/events/${event.id}#conditions`);
-            }
-          }}
-          className="mt-4 inline-flex min-h-9 w-full items-center justify-center rounded-full border border-border text-xs font-bold text-ink hover:bg-surface"
-        >
-          {inPage ? t('Δες το στη σελίδα', 'See it on the page') : t('Άνοιγμα εκδήλωσης', 'Open event')}
-        </button>
+      <Modal open={open} onClose={() => setOpen(false)} title={t('Πριν πας', 'Before you go')} size="lg">
+        <EventConditionsDeck
+          event={event}
+          compact
+          headerLeft={<p className="text-sm font-bold text-ink">{event.title}</p>}
+          footer={
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                if (inPage) {
+                  window.setTimeout(() => document.getElementById('conditions')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+                } else {
+                  navigate(`/events/${event.id}#conditions`);
+                }
+              }}
+              className="inline-flex min-h-9 w-full items-center justify-center rounded-full border border-border text-xs font-bold text-ink hover:bg-surface"
+            >
+              {inPage ? t('Δες το στη σελίδα', 'See it on the page') : t('Άνοιγμα εκδήλωσης', 'Open event')}
+            </button>
+          }
+        />
       </Modal>
     </>
   );
