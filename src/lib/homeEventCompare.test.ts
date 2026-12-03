@@ -3,10 +3,13 @@ import type { Event, Group } from '../types';
 import { mockEvents } from '../data/mockEvents';
 import type { Forecast, WeatherHour } from './conditions/weather';
 import { hourKey } from './conditions/weather';
+import { rainAdjustedLeaveBy, rainDelayMinutes } from './conditions/advice';
+import { estimateTravel, leaveBy } from './conditions/traffic';
 import {
   betterCellIndexes,
   buildHomeEventCompare,
   categoryPrepNote,
+  forecastForCompareSlot,
   HOME_COMPARE_ORIGIN,
   pinHeroEventId,
   resolvePinnedHeroEvents,
@@ -17,10 +20,10 @@ function hour(time: string, over: Partial<WeatherHour> = {}): WeatherHour {
   return { time, tempC: 18, feelsC: 18, rainChance: 8, rainMm: 0, code: 1, windKmh: 10, isDay: true, ...over };
 }
 
-function forecastFor(start: Date, over: Partial<WeatherHour> = {}): Forecast {
+function forecastFor(start: Date, over: Partial<WeatherHour> = {}, lat = 37.98, lng = 23.73): Forecast {
   const key = hourKey(start);
   const hours = [hour(key, over)];
-  return { lat: 37.98, lng: 23.73, fetchedAt: start.getTime(), current: hours[0], hours, days: [] };
+  return { lat, lng, fetchedAt: start.getTime(), current: hours[0], hours, days: [] };
 }
 
 function eventAt(
@@ -144,7 +147,10 @@ describe('buildHomeEventCompare', () => {
       now,
       origin: HOME_COMPARE_ORIGIN,
       groups,
-      forecasts: [forecastFor(start, { rainChance: 8, code: 1 }), forecastFor(start, { rainChance: 40, code: 61 })],
+      forecasts: [
+        forecastFor(start, { rainChance: 8, code: 1 }, near.lat, near.lng),
+        forecastFor(start, { rainChance: 40, code: 61 }, far.lat, far.lng),
+      ],
     });
 
     expect(table.columns.map((col) => col.eventId)).toEqual(['near', 'far']);
@@ -182,7 +188,10 @@ describe('buildHomeEventCompare', () => {
       now,
       origin: HOME_COMPARE_ORIGIN,
       groups: [],
-      forecasts: [forecastFor(start), forecastFor(start)],
+      forecasts: [
+        forecastFor(start, {}, near.lat, near.lng),
+        forecastFor(start, {}, twin.lat, twin.lng),
+      ],
     });
     const byId = Object.fromEntries(table.rows.map((row) => [row.id, row]));
     expect(byId.commute.betterIndexes).toEqual([]);
@@ -193,7 +202,10 @@ describe('buildHomeEventCompare', () => {
       now,
       origin: HOME_COMPARE_ORIGIN,
       groups: [],
-      forecasts: [forecastFor(start), forecastFor(start)],
+      forecasts: [
+        forecastFor(start, {}, near.lat, near.lng),
+        forecastFor(start, {}, indoor.lat, indoor.lng),
+      ],
     });
     const setting = mixed.rows.find((row) => row.id === 'setting')!;
     expect(setting.cells[0].el).toMatch(/ανοιχτό/i);
@@ -212,4 +224,123 @@ describe('buildHomeEventCompare', () => {
     expect(commute.cells.every((cell) => cell.el === '—')).toBe(true);
     expect(commute.betterIndexes).toEqual([]);
   });
+
+  it('labels commute and leave-by as central Athens when the fallback origin is used', () => {
+    const start = new Date(2026, 11, 6, 19, 0);
+    const fallback = buildHomeEventCompare([near, indoor], {
+      now,
+      origin: HOME_COMPARE_ORIGIN,
+      originFromUser: false,
+      groups: [],
+      forecasts: [
+        forecastFor(start, {}, near.lat, near.lng),
+        forecastFor(start, {}, indoor.lat, indoor.lng),
+      ],
+    });
+    expect(fallback.rows.find((row) => row.id === 'commute')?.labelEl).toMatch(/Αθήνας/);
+    expect(fallback.rows.find((row) => row.id === 'leave')?.labelEn).toMatch(/central Athens/);
+
+    const live = buildHomeEventCompare([near, indoor], {
+      now,
+      origin: { lat: 37.96, lng: 23.7 },
+      originFromUser: true,
+      groups: [],
+      forecasts: [
+        forecastFor(start, {}, near.lat, near.lng),
+        forecastFor(start, {}, indoor.lat, indoor.lng),
+      ],
+    });
+    expect(live.rows.find((row) => row.id === 'commute')?.labelEl).toBe('Πόσο θα κάνω να πάω');
+    expect(live.rows.find((row) => row.id === 'leave')?.labelEn).toBe('Leave by');
+  });
+
+  it('uses the Πριν πας rain delay so a wet drive must leave earlier', () => {
+    const start = new Date(2026, 11, 6, 19, 0);
+    const dryHour = hour(hourKey(start), { rainChance: 8, code: 1 });
+    const wetHour = hour(hourKey(start), { rainChance: 80, rainMm: 2, code: 63 });
+    const travel = estimateTravel(HOME_COMPARE_ORIGIN, { lat: far.lat!, lng: far.lng! }, start);
+    expect(travel.mode).toBe('drive');
+    const extra = rainDelayMinutes(travel, true);
+    expect(extra).toBeGreaterThan(0);
+
+    const table = buildHomeEventCompare([far, { ...far, id: 'far-wet', title: 'Wet hike' }], {
+      now,
+      origin: HOME_COMPARE_ORIGIN,
+      groups: [],
+      forecasts: [
+        forecastFor(start, { rainChance: 8, code: 1 }, far.lat, far.lng),
+        forecastFor(start, { rainChance: 80, rainMm: 2, code: 63 }, far.lat, far.lng),
+      ],
+    });
+    const leave = table.rows.find((row) => row.id === 'leave')!;
+    const dryLeave = rainAdjustedLeaveBy(start, travel, dryHour);
+    const wetLeave = rainAdjustedLeaveBy(start, travel, wetHour);
+    expect(wetLeave.getTime()).toBe(leaveBy(start, travel.minutes + extra).getTime());
+    expect(wetLeave.getTime()).toBeLessThan(dryLeave.getTime());
+    expect(leave.cells[0].el.startsWith(hmFor(dryLeave))).toBe(true);
+    expect(leave.cells[1].el.startsWith(hmFor(wetLeave))).toBe(true);
+    expect(leave.betterIndexes).toEqual([0]);
+  });
+
+  it('drops the first of three pins without keeping that venue forecast on the next outing', () => {
+    const start = new Date(2026, 11, 6, 19, 0);
+    const concert = eventAt('concert', {
+      title: 'Release gig',
+      category: 'Live Music',
+      tags: ['festival'],
+      lat: 37.9358,
+      lng: 23.6865,
+      maxParticipants: 300,
+    });
+    const coffee: Event = {
+      ...eventAt('coffee', {
+        title: 'Copilot coffee',
+        category: 'Food & drink',
+        exactLocation: 'A neighbourhood café',
+        lat: 37.98,
+        lng: 23.73,
+        maxParticipants: 4,
+      }),
+      lat: undefined,
+      lng: undefined,
+    };
+    const film = eventAt('film', {
+      title: 'Museum night',
+      category: 'Museums',
+      exactLocation: 'Indoor hall',
+      lat: 37.9756,
+      lng: 23.7418,
+      maxParticipants: 20,
+    });
+    const concertForecast = forecastFor(start, { rainChance: 90, rainMm: 4, code: 63, tempC: 9 }, concert.lat, concert.lng);
+    const filmForecast = forecastFor(start, { rainChance: 5, code: 1, tempC: 16 }, film.lat, film.lng);
+    const loaded = [concertForecast, null, filmForecast];
+    const pinned = pinHeroEventId(pinHeroEventId(['concert'], 'coffee', 'add'), 'film', 'add');
+    expect(pinned).toEqual(['concert', 'coffee', 'film']);
+
+    const remainingIds = unpinHeroEventId(pinned, 'concert');
+    const remaining = resolvePinnedHeroEvents([concert, coffee, film], remainingIds);
+    expect(remaining.map((row) => row.id)).toEqual(['coffee', 'film']);
+
+    const staleHooks = [loaded[0], loaded[1]];
+    expect(forecastForCompareSlot(remaining[0], staleHooks[0])).toBeNull();
+    expect(forecastForCompareSlot(remaining[1], staleHooks[1])).toBeNull();
+
+    const table = buildHomeEventCompare(remaining, {
+      now,
+      origin: HOME_COMPARE_ORIGIN,
+      groups: [],
+      forecasts: remaining.map((event, index) => forecastForCompareSlot(event, staleHooks[index])),
+    });
+    const weather = table.rows.find((row) => row.id === 'weather')!;
+    const rain = table.rows.find((row) => row.id === 'rain')!;
+    expect(weather.cells[0].el).toBe('—');
+    expect(weather.cells[1].el).toBe('—');
+    expect(rain.cells[0].el).toBe('—');
+    expect(rain.cells.every((cell) => !cell.el.includes('90'))).toBe(true);
+  });
 });
+
+function hmFor(date: Date): string {
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}

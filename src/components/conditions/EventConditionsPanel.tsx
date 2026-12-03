@@ -10,7 +10,7 @@ import { formatPlanWhenDay } from '../../lib/dateLocale';
 import { getEventDateRange } from '../../lib/eventCalendarExport';
 import { isLiveCatalogEvent } from '../../lib/eventDisplay';
 import { parseDurationHours } from '../../lib/miniOutings';
-import { buildAdvice, isWet, rainDelayMinutes, type ConditionLevel } from '../../lib/conditions/advice';
+import { buildAdvice, isWet, rainAdjustedLeaveBy, rainDelayMinutes, type ConditionLevel } from '../../lib/conditions/advice';
 import { attendanceChange, eventAttendance, markAttendanceSeen } from '../../lib/conditions/attendance';
 import { suggestSlots } from '../../lib/conditions/reschedule';
 import { eventSetting, SETTING_LABEL } from '../../lib/conditions/setting';
@@ -91,7 +91,7 @@ export function EventConditionsPanel({
   const firstLeave = travel && start ? leaveBy(start, travel.minutes) : null;
   const originHour = firstLeave ? forecastAt(originForecast, firstLeave) : null;
   const rainExtra = rainDelayMinutes(travel, isWet(originHour) || isWet(hour));
-  const leave = travel && start ? leaveBy(start, travel.minutes + rainExtra) : null;
+  const leave = travel && start ? rainAdjustedLeaveBy(start, travel, hour, originHour) : null;
 
   const cancelled = !isLiveCatalogEvent(event);
   const attendance = eventAttendance(event, groups);

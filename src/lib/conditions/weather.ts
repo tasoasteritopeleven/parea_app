@@ -73,6 +73,16 @@ export function gridKey(lat: number, lng: number): string {
   return `${lat.toFixed(2)},${lng.toFixed(2)}`;
 }
 
+/** Drop a cached/stale reading that is not for this place (or when the place is missing). */
+export function forecastMatchingRequest(
+  forecast: Forecast | null | undefined,
+  lat: number | undefined,
+  lng: number | undefined,
+): Forecast | null {
+  if (typeof lat !== 'number' || typeof lng !== 'number' || !forecast) return null;
+  return gridKey(forecast.lat, forecast.lng) === gridKey(lat, lng) ? forecast : null;
+}
+
 /** The query both the browser and the server proxy send to Open-Meteo. */
 export function forecastQuery(lat: number, lng: number): string {
   const hourly = 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_speed_10m,is_day';

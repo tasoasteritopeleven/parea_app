@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { cachedForecast, loadForecast, type Forecast } from '../lib/conditions/weather';
+import { cachedForecast, forecastMatchingRequest, loadForecast, type Forecast } from '../lib/conditions/weather';
 import { estimateTravel, roundForPrivacy, type TravelEstimate } from '../lib/conditions/traffic';
 import { haversineKm } from '../lib/haversine';
 
@@ -13,8 +13,13 @@ export function useForecast(lat: number | undefined, lng: number | undefined): {
     return { forecast: hit, status: hit ? 'ready' : has ? 'loading' : 'unavailable' };
   });
   useEffect(() => {
-    if (!has) return;
+    if (!has) {
+      setState({ forecast: null, status: 'unavailable' });
+      return;
+    }
     let alive = true;
+    const hit = cachedForecast(lat, lng);
+    setState(hit ? { forecast: hit, status: 'ready' } : { forecast: null, status: 'loading' });
     const run = () =>
       loadForecast(lat, lng).then((f) => {
         if (alive) setState({ forecast: f, status: f ? 'ready' : 'unavailable' });
@@ -26,7 +31,10 @@ export function useForecast(lat: number | undefined, lng: number | undefined): {
       window.clearInterval(id);
     };
   }, [has, lat, lng]);
-  return state;
+  if (!has) return { forecast: null, status: 'unavailable' };
+  const matched = forecastMatchingRequest(state.forecast, lat, lng);
+  if (matched) return { forecast: matched, status: state.status };
+  return { forecast: null, status: state.status === 'unavailable' ? 'unavailable' : 'loading' };
 }
 
 /* ── The person's own location: asked once, kept on this device, never shared ── */

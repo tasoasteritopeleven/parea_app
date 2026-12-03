@@ -1,6 +1,5 @@
 import type { EventSetting } from './setting';
-import type { TravelEstimate } from './traffic';
-import { trafficLevel } from './traffic';
+import { leaveBy, trafficLevel, type TravelEstimate } from './traffic';
 import type { WeatherDay, WeatherHour } from './weather';
 import { weatherKind } from './weather';
 
@@ -35,6 +34,16 @@ export function isWet(h: WeatherHour | null | undefined): boolean {
 export function rainDelayMinutes(travel: TravelEstimate | null | undefined, wet: boolean): number {
   if (!travel || !wet || travel.mode !== 'drive') return 0;
   return Math.max(5, Math.round((travel.minutes * 0.15) / 5) * 5);
+}
+
+/** Same leave-by as «Πριν πας»: travel + cushion + rain delay when the drive is wet. */
+export function rainAdjustedLeaveBy(
+  start: Date,
+  travel: TravelEstimate,
+  hour: WeatherHour | null | undefined,
+  originHour?: WeatherHour | null,
+): Date {
+  return leaveBy(start, travel.minutes + rainDelayMinutes(travel, isWet(originHour) || isWet(hour)));
 }
 
 function hhmm(iso: string | undefined): string | null {

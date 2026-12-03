@@ -1,5 +1,5 @@
 import type { Event, Group } from '../types';
-import { buildAdvice } from './conditions/advice';
+import { buildAdvice, rainAdjustedLeaveBy } from './conditions/advice';
 import { eventAttendance } from './conditions/attendance';
 import { buildExtendedTips } from './conditions/readiness';
 import { eventSetting, SETTING_LABEL } from './conditions/setting';
@@ -12,6 +12,7 @@ import {
 } from './conditions/traffic';
 import {
   forecastAt,
+  forecastMatchingRequest,
   weatherKind,
   WEATHER_LABEL,
   type Forecast,
@@ -64,9 +65,20 @@ export interface HomeEventCompareTable {
 export interface HomeEventCompareContext {
   now: Date;
   origin: { lat: number; lng: number } | null;
+  /** True when `origin` is the person's shared position, not the Athens fallback. */
+  originFromUser?: boolean;
   groups: Group[];
   forecasts: Array<Forecast | null | undefined>;
+  originForecast?: Forecast | null;
   travels?: Array<TravelEstimate | null | undefined>;
+}
+
+/** Bind a column-slot forecast to this outing's grid; missing coords yield none. */
+export function forecastForCompareSlot(
+  event: Pick<Event, 'lat' | 'lng'> | undefined,
+  forecast: Forecast | null | undefined,
+): Forecast | null {
+  return forecastMatchingRequest(forecast, event?.lat, event?.lng);
 }
 
 export function pinHeroEventId(ids: readonly string[], id: string, mode: 'select' | 'add'): string[] {
@@ -146,7 +158,7 @@ function prepCell(event: Event, ctx: HomeEventCompareContext, index: number, sta
   if (category) return { el: category.el, en: category.en };
 
   const setting = eventSetting(event);
-  const forecast = ctx.forecasts[index] ?? null;
+  const forecast = forecastForCompareSlot(event, ctx.forecasts[index]);
   const hour = start ? forecastAt(forecast, start) : null;
   const day = forecast && start ? forecast.days.find((row) => row.date === start.toISOString().slice(0, 10)) ?? null : null;
   const travel = travelFor(event, ctx, index, start);
@@ -246,9 +258,16 @@ function settingCell(event: Event): CompareCell {
   return { el: SETTING_LABEL[setting].el, en: SETTING_LABEL[setting].en };
 }
 
-function leaveCell(start: Date | null, travel: TravelEstimate | null, now: Date): CompareCell {
+function leaveCell(
+  start: Date | null,
+  travel: TravelEstimate | null,
+  now: Date,
+  hour: ReturnType<typeof forecastAt>,
+  originForecast: Forecast | null | undefined,
+): CompareCell {
   if (!start || !travel) return dash();
-  const leave = leaveBy(start, travel.minutes);
+  const originHour = forecastAt(originForecast ?? null, leaveBy(start, travel.minutes));
+  const leave = rainAdjustedLeaveBy(start, travel, hour, originHour);
   const slack = Math.round((leave.getTime() - now.getTime()) / 60_000);
   const clock = hm(leave);
   const status =
@@ -291,7 +310,7 @@ export function buildHomeEventCompare(
   events.forEach((event, index) => {
     const start = getEventDateRange(event)?.start ?? null;
     const travel = travelFor(event, ctx, index, start);
-    const hour = start ? forecastAt(ctx.forecasts[index] ?? null, start) : null;
+    const hour = start ? forecastAt(forecastForCompareSlot(event, ctx.forecasts[index]), start) : null;
     commutes.push(commuteCell(travel));
     traffics.push(trafficCell(travel));
     weathers.push(weatherCell(hour));
@@ -299,20 +318,28 @@ export function buildHomeEventCompare(
     seats.push(seatsCell(event, ctx.groups));
     settings.push(settingCell(event));
     rains.push(rainCell(hour));
-    leaves.push(leaveCell(start, travel, ctx.now));
+    leaves.push(leaveCell(start, travel, ctx.now, hour, ctx.originForecast));
   });
+
+  const athensFallback = Boolean(ctx.origin) && !ctx.originFromUser;
+  const commuteLabel = athensFallback
+    ? ({ el: 'Πόσο θα κάνω να πάω · από κέντρο Αθήνας', en: 'Commute time · from central Athens' } as const)
+    : ({ el: 'Πόσο θα κάνω να πάω', en: 'Commute time' } as const);
+  const leaveLabel = athensFallback
+    ? ({ el: 'Φύγε ως · από κέντρο Αθήνας', en: 'Leave by · from central Athens' } as const)
+    : ({ el: 'Φύγε ως', en: 'Leave by' } as const);
 
   return {
     columns,
     rows: [
-      row('commute', 'Πόσο θα κάνω να πάω', 'Commute time', commutes),
+      row('commute', commuteLabel.el, commuteLabel.en, commutes),
       row('traffic', 'Κίνηση', 'Traffic', traffics),
       row('weather', 'Καιρός στην έναρξη', 'Weather at start', weathers),
       row('prep', 'Προετοιμασία πριν φύγεις', 'Prep before you go', preps),
       row('seats', 'Θέσεις', 'Seats left', seats),
       row('setting', 'Χώρος', 'Indoor / outdoor', settings),
       row('rain', 'Βροχή στην έναρξη', 'Rain at start', rains),
-      row('leave', 'Φύγε ως', 'Leave by', leaves),
+      row('leave', leaveLabel.el, leaveLabel.en, leaves),
     ],
   };
 }

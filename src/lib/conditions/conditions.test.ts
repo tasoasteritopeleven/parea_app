@@ -1,14 +1,14 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import type { Event, Group } from '../../types';
 import { mockEvents } from '../../data/mockEvents';
-import { buildAdvice, rainDelayMinutes } from './advice';
+import { buildAdvice, rainAdjustedLeaveBy, rainDelayMinutes } from './advice';
 import { plannedAlerts } from './alerts';
 import { relatedEvents, relatedForEvent } from './related';
 import { attendanceChange, eventAttendance, markAttendanceSeen } from './attendance';
 import { prefersSlot, suggestSlots } from './reschedule';
 import { eventSetting } from './setting';
 import { estimateTravel, leaveBy, roundForPrivacy, typicalTrafficFactor } from './traffic';
-import { daysUntilForecast, forecastAt, hourKey, parseForecast, type Forecast, type WeatherHour } from './weather';
+import { daysUntilForecast, forecastAt, forecastMatchingRequest, hourKey, parseForecast, type Forecast, type WeatherHour } from './weather';
 
 function hour(time: string, over: Partial<WeatherHour> = {}): WeatherHour {
   return { time, tempC: 18, feelsC: 18, rainChance: 0, rainMm: 0, code: 1, windKmh: 10, isDay: true, ...over };
@@ -55,6 +55,13 @@ describe('weather', () => {
 
   it('gives no reading at all when the service sent nothing usable', () => {
     expect(parseForecast({}, 37.98, 23.73)).toBeNull();
+  });
+
+  it('returns no forecast without coordinates and ignores a reading from another grid', () => {
+    const concert = { lat: 37.97, lng: 23.72, fetchedAt: 1, current: null, hours: [], days: [] } as Forecast;
+    expect(forecastMatchingRequest(concert, undefined, undefined)).toBeNull();
+    expect(forecastMatchingRequest(concert, 37.99, 23.74)).toBeNull();
+    expect(forecastMatchingRequest(concert, 37.97, 23.72)).toBe(concert);
   });
 
   it('counts the days until the 16-day forecast reaches a date', () => {
@@ -133,6 +140,11 @@ describe('advice', () => {
     expect(rainDelayMinutes(travel, true)).toBe(5);
     expect(rainDelayMinutes({ ...travel, minutes: 90 }, true)).toBe(15);
     expect(rainDelayMinutes(travel, false)).toBe(0);
+    const startAt = new Date(2026, 11, 5, 19, 0);
+    const drive = { minutes: 30, km: 12, mode: 'drive' as const, source: 'estimate' as const, trafficFactor: 1 };
+    const wetHour = hour('2026-12-05T19:00', { rainChance: 80, rainMm: 2, code: 63 });
+    expect(rainAdjustedLeaveBy(startAt, drive, wetHour).getTime()).toBe(leaveBy(startAt, 35).getTime());
+    expect(rainAdjustedLeaveBy(startAt, drive, hour('2026-12-05T19:00')).getTime()).toBe(leaveBy(startAt, 30).getTime());
   });
 
   it('mentions sunset only when it gets dark during an outdoor event', () => {

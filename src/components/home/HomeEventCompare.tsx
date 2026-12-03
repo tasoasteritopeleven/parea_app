@@ -6,6 +6,7 @@ import { useLanguage } from '../../lib/i18n';
 import { getEventDateRange } from '../../lib/eventCalendarExport';
 import {
   buildHomeEventCompare,
+  forecastForCompareSlot,
   HOME_COMPARE_ORIGIN,
   MAX_PINNED_HERO_EVENTS,
   type CompareRow,
@@ -118,6 +119,7 @@ export function HomeEventCompareStrip({ compare }: { compare: HomeHeroComparePro
   const { t, language } = useLanguage();
   const groups = useStore((s) => s.groups);
   const location = useMyLocation();
+  const originFromUser = location.status === 'on' && Boolean(location.position);
   const origin = location.position ?? HOME_COMPARE_ORIGIN;
   const events = compare.pinned.slice(0, MAX_PINNED_HERO_EVENTS);
   const e0 = events[0];
@@ -132,6 +134,10 @@ export function HomeEventCompareStrip({ compare }: { compare: HomeHeroComparePro
   const { forecast: f0 } = useForecast(c0?.lat, c0?.lng);
   const { forecast: f1 } = useForecast(c1?.lat, c1?.lng);
   const { forecast: f2 } = useForecast(c2?.lat, c2?.lng);
+  const { forecast: originForecast } = useForecast(
+    originFromUser ? location.position?.lat : undefined,
+    originFromUser ? location.position?.lng : undefined,
+  );
   const t0 = useTravelTime(origin, c0, s0);
   const t1 = useTravelTime(origin, c1, s1);
   const t2 = useTravelTime(origin, c2, s2);
@@ -142,13 +148,19 @@ export function HomeEventCompareStrip({ compare }: { compare: HomeHeroComparePro
       buildHomeEventCompare(events, {
         now: new Date(),
         origin,
+        originFromUser,
+        originForecast,
         groups,
-        forecasts: [f0, f1, f2],
+        forecasts: [
+          forecastForCompareSlot(e0, f0),
+          forecastForCompareSlot(e1, f1),
+          forecastForCompareSlot(e2, f2),
+        ],
         travels: [t0, t1, t2],
       }),
     // `events` follows pinnedKey; travel/forecast objects refresh when the live readings do.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pinnedKey, origin.lat, origin.lng, groups, f0, f1, f2, t0, t1, t2],
+    [pinnedKey, origin.lat, origin.lng, originFromUser, originForecast, groups, f0, f1, f2, t0, t1, t2],
   );
 
   if (events.length < 2) return null;
@@ -163,6 +175,15 @@ export function HomeEventCompareStrip({ compare }: { compare: HomeHeroComparePro
       <p className="px-2.5 pt-2 text-2xs font-semibold text-ink-muted">
         {t('Σύγκριση εξόδων', 'Outing comparison')}
       </p>
+      {!originFromUser ? (
+        <p data-compare-origin="athens" className="px-2.5 pb-0.5 text-2xs font-medium text-ink-muted">
+          {t('Διαδρομή από το κέντρο της Αθήνας', 'Trip times from central Athens')}
+        </p>
+      ) : (
+        <span data-compare-origin="you" className="sr-only">
+          {t('Διαδρομή από τη θέση σου', 'Trip times from your location')}
+        </span>
+      )}
       <div className="grid" style={{ gridTemplateColumns }}>
         <div className="px-2 py-1.5 text-2xs font-semibold text-ink-muted">
           {t('Τι να κοιτάξεις', 'What to scan')}
