@@ -65,6 +65,8 @@ export default function HomeThemedPageBody({ variant }: { variant: HomeThemedVar
     eventMatches,
     heroEvent,
     pickHeroEvent,
+    heroCompare,
+    peekEvent,
     conditionsOpen,
     closeConditions,
   } = ctrl;
@@ -115,6 +117,7 @@ export default function HomeThemedPageBody({ variant }: { variant: HomeThemedVar
         selectedEvent={heroEvent}
         eventMatches={eventMatches}
         onPickEvent={pickHeroEvent}
+        compare={heroCompare}
         richHero={
           <HomeRichHero
             tokens={tok}
@@ -128,11 +131,12 @@ export default function HomeThemedPageBody({ variant }: { variant: HomeThemedVar
             selectedEvent={heroEvent}
             eventMatches={eventMatches}
             onPickEvent={pickHeroEvent}
+            compare={heroCompare}
           />
         }
       />
-      {heroEvent && (
-        <EventConditionsPeek event={heroEvent} open={conditionsOpen} onClose={closeConditions} />
+      {peekEvent && (
+        <EventConditionsPeek event={peekEvent} open={conditionsOpen} onClose={closeConditions} />
       )}
 
       <HomeNextNightCard />

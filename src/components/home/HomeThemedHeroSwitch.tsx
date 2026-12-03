@@ -2,6 +2,7 @@ import { RefObject, ReactNode } from 'react';
 import { useStore } from '../../store';
 import { HomeLoggedInHeroContrast } from './HomeLoggedInHeroContrast';
 import { HomeSearchDropdown } from './HomeSearchDropdown';
+import type { HomeHeroCompareProps } from './HomeEventCompare';
 import type { Event } from '../../types';
 
 export interface HomeThemedHeroSwitchProps {
@@ -18,6 +19,7 @@ export interface HomeThemedHeroSwitchProps {
   selectedEvent?: Event | null;
   eventMatches?: Event[];
   onPickEvent?: (event: Event) => void;
+  compare?: HomeHeroCompareProps | null;
 }
 
 export function HomeThemedHeroSwitch({
@@ -34,6 +36,7 @@ export function HomeThemedHeroSwitch({
   selectedEvent = null,
   eventMatches = [],
   onPickEvent,
+  compare = null,
 }: HomeThemedHeroSwitchProps) {
   const homeHeroMode = useStore((s) => s.homeHeroMode);
 
@@ -48,6 +51,7 @@ export function HomeThemedHeroSwitch({
         showSearchSuggestions={showSearchSuggestions}
         onSearchFocus={onSearchFocus}
         selectedEvent={selectedEvent}
+        compare={compare}
         searchDropdown={
           <HomeSearchDropdown
             popularSuggestions={searchSuggestions}

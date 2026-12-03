@@ -6,6 +6,7 @@ import { useLanguage } from '../../lib/i18n';
 import { HOME_TYPO } from '../../lib/typographyTokens';
 import type { HomeThemedTokens } from '../../lib/homeThemedTokens';
 import { HomeSearchDropdown } from './HomeSearchDropdown';
+import { HomeEventCompareStrip, HomeHeroAddCompareButton, type HomeHeroCompareProps } from './HomeEventCompare';
 import { cn } from '../../lib/utils';
 import { ConditionsPhotoBackdrop } from '../conditions/ConditionsPhotoBackdrop';
 import { useCoverTone } from '../../hooks/useCoverTone';
@@ -23,6 +24,7 @@ export interface HomeRichHeroProps {
   selectedEvent?: Event | null;
   eventMatches?: Event[];
   onPickEvent?: (event: Event) => void;
+  compare?: HomeHeroCompareProps | null;
 }
 
 /** Rich gradient hero for the themed Home lineage. Colors come from HomeThemedTokens. */
@@ -38,6 +40,7 @@ export function HomeRichHero({
   selectedEvent = null,
   eventMatches = [],
   onPickEvent,
+  compare = null,
 }: HomeRichHeroProps) {
   const { t } = useLanguage();
   const navigate = useNavigate();
@@ -56,8 +59,11 @@ export function HomeRichHero({
         <ConditionsPhotoBackdrop event={selectedEvent} depth="full" tone={coverTone} />
       ) : null}
       <div className={cn('relative z-10 flex-1 w-full', selectedEvent && 'p-4 md:p-5', lightCover && 'text-ink')}>
-        <div className={cn(tok.heroBadge, 'hidden md:inline-flex mb-4', HOME_TYPO.heroBadge)}>
-          {t('home.hero.badge', 'Νεος τροπος εξοδου')}
+        <div className="flex items-start justify-between gap-3">
+          <div className={cn(tok.heroBadge, 'hidden md:inline-flex mb-4', HOME_TYPO.heroBadge)}>
+            {t('home.hero.badge', 'Νεος τροπος εξοδου')}
+          </div>
+          <HomeHeroAddCompareButton compare={compare} />
         </div>
         <h1 className={cn(HOME_TYPO.heroTitle, 'mb-3 md:mb-4 max-w-2xl')}>
           {t('home.hero.title1', 'Βρες παρέα για τις')}{' '}
@@ -97,7 +103,11 @@ export function HomeRichHero({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               onFocus={onSearchFocus}
-              placeholder={t('home.hero.search_placeholder', 'Αναζήτηση εκδήλωσης ή περιοχής')}
+              placeholder={
+                compare?.addMode
+                  ? t('Πρόσθεσε εκδήλωση για σύγκριση', 'Add an event to compare')
+                  : t('home.hero.search_placeholder', 'Αναζήτηση εκδήλωσης ή περιοχής')
+              }
               className={cn('hero-search-field search-control w-full h-9 pl-9 pr-11 rounded-full shadow-soft focus:outline-none focus:ring-2', tok.heroSearchInput)}
             />
             <button
@@ -129,6 +139,7 @@ export function HomeRichHero({
             {t('home.hero.how_groups', 'Πώς λειτουργούν οι ομάδες')}
           </button>
         </div>
+        {compare ? <HomeEventCompareStrip compare={compare} /> : null}
       </div>
       {!selectedEvent && (
         <>

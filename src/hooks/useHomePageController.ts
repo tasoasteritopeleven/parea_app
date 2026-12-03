@@ -9,6 +9,12 @@ import { useHomeScrollToFilters } from './useHomeScrollToFilters';
 import { useStoryEvents } from './useStoryEvents';
 import { getDefaultHomeSearchSuggestions } from '../lib/homeSearchSuggestions';
 import { resolveHomeHeroEvent, suggestHomeEvents } from '../lib/homeEventAutocomplete';
+import {
+  MAX_PINNED_HERO_EVENTS,
+  pinHeroEventId,
+  resolvePinnedHeroEvents,
+  unpinHeroEventId,
+} from '../lib/homeEventCompare';
 import { matchesHomeSearchQuery } from '../lib/homeSearchMatch';
 import { useLanguage } from '../lib/i18n';
 import type { Event } from '../types';
@@ -28,7 +34,9 @@ export function useHomePageController() {
   const { t, language } = useLanguage();
   const [feedType, setFeedType] = useState<'For You' | 'Discover'>('For You');
   const [showSearchSuggestions, setShowSearchSuggestions] = useState(false);
-  const [heroEventId, setHeroEventId] = useState<string | null>(null);
+  const [pinnedEventIds, setPinnedEventIds] = useState<string[]>([]);
+  const [addCompareMode, setAddCompareMode] = useState(false);
+  const [peekEventId, setPeekEventId] = useState<string | null>(null);
   const [conditionsOpen, setConditionsOpen] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
@@ -56,17 +64,32 @@ export function useHomePageController() {
   });
 
   const { searchQuery, handleSearchChange, initialSearch, sortedEvents, clearAllFilters, isLoading, schedule } = feed;
-  const heroEvent = useMemo(
-    () => resolveHomeHeroEvent(catalogEvents, heroEventId),
-    [catalogEvents, heroEventId],
+  const pinnedEvents = useMemo(
+    () => resolvePinnedHeroEvents(catalogEvents, pinnedEventIds),
+    [catalogEvents, pinnedEventIds],
+  );
+  const heroEvent = pinnedEvents[0] ?? null;
+  const peekEvent = useMemo(
+    () => resolveHomeHeroEvent(catalogEvents, peekEventId) ?? heroEvent,
+    [catalogEvents, peekEventId, heroEvent],
   );
 
   useEffect(() => {
-    if (!heroEventId) return;
-    if (heroEvent) return;
-    setHeroEventId(null);
-    setConditionsOpen(false);
-  }, [heroEventId, heroEvent]);
+    if (pinnedEventIds.length === pinnedEvents.length) return;
+    setPinnedEventIds(pinnedEvents.map((event) => event.id));
+    if (pinnedEvents.length === 0) {
+      setAddCompareMode(false);
+      setPeekEventId(null);
+      setConditionsOpen(false);
+    }
+  }, [pinnedEventIds.length, pinnedEvents]);
+
+  useEffect(() => {
+    if (!peekEventId) return;
+    if (peekEvent && peekEvent.id === peekEventId) return;
+    setPeekEventId(heroEvent?.id ?? null);
+    if (!heroEvent) setConditionsOpen(false);
+  }, [peekEventId, peekEvent, heroEvent]);
 
   const hidePast = Boolean(searchQuery.trim());
   const buckets = useMemo(
@@ -142,19 +165,54 @@ export function useHomePageController() {
   }, [isLoading, hasMoreEvents, loadMoreEvents, visibleEventsCount]);
 
   const searchSuggestions = getDefaultHomeSearchSuggestions(t);
-  const eventMatches = useMemo(
-    () => suggestHomeEvents(catalogEvents, searchQuery, language, { includePast: showPast }),
-    [catalogEvents, searchQuery, language, showPast],
-  );
+  const eventMatches = useMemo(() => {
+    const matches = suggestHomeEvents(catalogEvents, searchQuery, language, { includePast: showPast });
+    if (!addCompareMode) return matches;
+    const pinned = new Set(pinnedEventIds);
+    return matches.filter((event) => !pinned.has(event.id));
+  }, [catalogEvents, searchQuery, language, showPast, addCompareMode, pinnedEventIds]);
   const pickHeroEvent = useCallback(
     (event: Event) => {
-      setHeroEventId(event.id);
-      setConditionsOpen(true);
+      setPinnedEventIds((ids) => pinHeroEventId(ids, event.id, addCompareMode ? 'add' : 'select'));
       setShowSearchSuggestions(false);
+      handleSearchChange('');
       addRecentSearch(event.title);
+      if (addCompareMode) {
+        setAddCompareMode(false);
+        setConditionsOpen(false);
+        return;
+      }
+      setPeekEventId(event.id);
+      setConditionsOpen(true);
     },
-    [addRecentSearch],
+    [addRecentSearch, addCompareMode, handleSearchChange],
   );
+  const beginAddCompare = useCallback(() => {
+    setAddCompareMode((open) => {
+      const next = !open;
+      if (next) {
+        setShowSearchSuggestions(true);
+        queueMicrotask(() => {
+          searchRef.current?.querySelector('input')?.focus();
+        });
+      }
+      return next;
+    });
+  }, []);
+  const unpinHeroEvent = useCallback((event: Event) => {
+    setPinnedEventIds((ids) => {
+      const next = unpinHeroEventId(ids, event.id);
+      if (next.length < MAX_PINNED_HERO_EVENTS) setAddCompareMode(false);
+      return next;
+    });
+    setPeekEventId((current) => (current === event.id ? null : current));
+    setConditionsOpen((open) => (peekEventId === event.id ? false : open));
+  }, [peekEventId]);
+  const openComparedEvent = useCallback((event: Event) => {
+    setPeekEventId(event.id);
+    setConditionsOpen(true);
+    setShowSearchSuggestions(false);
+  }, []);
   const handleHeroSearchInput = useCallback(
     (value: string) => {
       handleSearchChange(value);
@@ -242,8 +300,21 @@ export function useHomePageController() {
     pickSearchSuggestion,
     eventMatches,
     heroEvent,
+    pinnedEvents,
+    addCompareMode,
     pickHeroEvent,
-    conditionsOpen: conditionsOpen && Boolean(heroEvent),
+    beginAddCompare,
+    unpinHeroEvent,
+    openComparedEvent,
+    heroCompare: {
+      pinned: pinnedEvents,
+      addMode: addCompareMode,
+      onBeginAdd: beginAddCompare,
+      onRemove: unpinHeroEvent,
+      onOpen: openComparedEvent,
+    },
+    peekEvent,
+    conditionsOpen: conditionsOpen && Boolean(peekEvent),
     closeConditions: () => setConditionsOpen(false),
   };
 }

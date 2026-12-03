@@ -16,6 +16,7 @@ import { useStore } from '../../store';
 import { cn } from '../../lib/utils';
 import { HomeReturnLine } from './HomeReturnLine';
 import { HomeWeatherBadge } from './HomeWeatherBadge';
+import { HomeEventCompareStrip, HomeHeroCompareActions, type HomeHeroCompareProps } from './HomeEventCompare';
 import { ConditionsPhotoBackdrop } from '../conditions/ConditionsPhotoBackdrop';
 import { useCoverTone } from '../../hooks/useCoverTone';
 import type { Event } from '../../types';
@@ -29,6 +30,7 @@ export interface HomeLoggedInHeroProps {
   onSearchFocus: () => void;
   searchDropdown: ReactNode;
   selectedEvent?: Event | null;
+  compare?: HomeHeroCompareProps | null;
 }
 
 export function HomeLoggedInHero({
@@ -41,6 +43,7 @@ export function HomeLoggedInHero({
   onSearchFocus,
   searchDropdown,
   selectedEvent = null,
+  compare = null,
 }: HomeLoggedInHeroProps) {
   const { t } = useLanguage();
   const navigate = useNavigate();
@@ -62,7 +65,11 @@ export function HomeLoggedInHero({
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
           onFocus={onSearchFocus}
-          placeholder={t('home.hero.search_placeholder', 'Αναζήτηση εμπειριών...')}
+          placeholder={
+            compare?.addMode
+              ? t('Πρόσθεσε εκδήλωση για σύγκριση', 'Add an event to compare')
+              : t('home.hero.search_placeholder', 'Αναζήτηση εμπειριών...')
+          }
           className={cn(
             h.heroSearchInput,
             'hero-search-field search-control shadow-soft focus:outline-none w-full',
@@ -128,9 +135,10 @@ export function HomeLoggedInHero({
               {t('Γειά σου, ', 'Hello, ')}
               {firstName}!
             </h1>
-            <HomeWeatherBadge size="sm" />
+            <HomeHeroCompareActions compare={compare} weatherSize="sm" />
           </div>
           {searchBlock}
+          {compare ? <HomeEventCompareStrip compare={compare} /> : null}
         </div>
       )}
 
@@ -138,10 +146,11 @@ export function HomeLoggedInHero({
         <div className={cn('relative z-10 space-y-3 md:space-y-5', selectedEvent && 'p-4 md:p-5')}>
           <div className="flex justify-between items-center gap-3">
             <h1 className={cn(h.heroGreeting, 'mb-0 truncate', greetingTone)}>{greeting}</h1>
-            <HomeWeatherBadge size="sm" />
+            <HomeHeroCompareActions compare={compare} weatherSize="sm" />
           </div>
           <HomeReturnLine className={cn(h.heroMotivation, 'hidden md:block text-sm')} />
           {searchBlock}
+          {compare ? <HomeEventCompareStrip compare={compare} /> : null}
         </div>
       )}
 
@@ -150,7 +159,7 @@ export function HomeLoggedInHero({
           <div className="flex-1">
             <div className="flex items-center justify-between gap-3">
               <h1 className={cn(h.heroGreeting, 'mb-0 truncate', greetingTone)}>{greeting}</h1>
-              <HomeWeatherBadge size="sm" className="md:hidden" />
+              <HomeHeroCompareActions compare={compare} weatherSize="sm" weatherClassName="md:hidden" />
             </div>
             <div className="hidden md:block">
               <HomeReturnLine className={cn(h.heroMotivation, 'text-sm mb-3 mt-2')} fallback={motivation} />
@@ -181,6 +190,7 @@ export function HomeLoggedInHero({
               </div>
             </div>
             <div className="mt-3 md:mt-0">{searchBlock}</div>
+            {compare ? <HomeEventCompareStrip compare={compare} /> : null}
           </div>
           <div className="hidden md:flex flex-col items-center gap-1.5 shrink-0">
             <HomeWeatherBadge size="md" />

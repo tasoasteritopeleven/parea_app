@@ -68,6 +68,8 @@ export default function HomeClassic() {
     eventMatches,
     heroEvent,
     pickHeroEvent,
+    heroCompare,
+    peekEvent,
     conditionsOpen,
     closeConditions,
   } = ctrl;
@@ -116,6 +118,7 @@ export default function HomeClassic() {
         showSearchSuggestions={showSearchSuggestions}
         onSearchFocus={() => setShowSearchSuggestions(true)}
         selectedEvent={heroEvent}
+        compare={heroCompare}
         searchDropdown={
           <HomeSearchDropdown
             popularSuggestions={searchSuggestions}
@@ -127,8 +130,8 @@ export default function HomeClassic() {
           />
         }
       />
-      {heroEvent && (
-        <EventConditionsPeek event={heroEvent} open={conditionsOpen} onClose={closeConditions} />
+      {peekEvent && (
+        <EventConditionsPeek event={peekEvent} open={conditionsOpen} onClose={closeConditions} />
       )}
 
       <HomeNextNightCard />

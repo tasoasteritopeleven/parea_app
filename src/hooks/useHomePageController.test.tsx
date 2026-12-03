@@ -18,6 +18,10 @@ function Probe() {
       <span
         data-hero-date={ctrl.heroEvent?.date ?? ''}
         data-hero-time={ctrl.heroEvent?.time ?? ''}
+        data-hero-id={ctrl.heroEvent?.id ?? ''}
+        data-pinned={ctrl.pinnedEvents.map((event) => event.id).join(',')}
+        data-add={ctrl.addCompareMode ? '1' : '0'}
+        data-peek={ctrl.peekEvent?.id ?? ''}
         data-open={ctrl.conditionsOpen ? '1' : '0'}
         data-menu={ctrl.showSearchSuggestions ? '1' : '0'}
         data-query={ctrl.searchQuery}
@@ -53,6 +57,39 @@ function Probe() {
         }}
       >
         pick
+      </button>
+      <button
+        type="button"
+        data-pick-second
+        onClick={() => {
+          const event = catalog.find((row) => row.id === 'e_hero_live_b');
+          if (event) ctrl.pickHeroEvent(event);
+        }}
+      >
+        pick-b
+      </button>
+      <button type="button" data-begin-add onClick={ctrl.beginAddCompare}>
+        add
+      </button>
+      <button
+        type="button"
+        data-unpin-second
+        onClick={() => {
+          const event = catalog.find((row) => row.id === 'e_hero_live_b');
+          if (event) ctrl.unpinHeroEvent(event);
+        }}
+      >
+        unpin-b
+      </button>
+      <button
+        type="button"
+        data-open-second
+        onClick={() => {
+          const event = catalog.find((row) => row.id === 'e_hero_live_b');
+          if (event) ctrl.openComparedEvent(event);
+        }}
+      >
+        open-b
       </button>
     </div>
   );
@@ -92,7 +129,17 @@ function seedHeroEvent(): Event {
     time: '21:00',
     status: 'active',
   };
-  useStore.setState({ events: [...s.events.filter((row) => row.id !== event.id), event] });
+  const second: Event = {
+    ...s.events[0],
+    id: 'e_hero_live_b',
+    title: 'Friday yoga',
+    date: '2026-12-04',
+    time: '21:00',
+    status: 'active',
+  };
+  useStore.setState({
+    events: [...s.events.filter((row) => row.id !== event.id && row.id !== second.id), event, second],
+  });
   return event;
 }
 
@@ -143,6 +190,32 @@ describe('useHomePageController greeting widget', () => {
     );
     expect(document.querySelector('[data-hero-date]')?.getAttribute('data-hero-date')).toBe('');
     expect(document.querySelector('[data-open]')?.getAttribute('data-open')).toBe('0');
+    unmount();
+  });
+
+  it('pins a second same-time event from +, compares, removes, and still opens Πριν πας from a row', () => {
+    seedHeroEvent();
+    const { unmount } = mount(<Probe />);
+    const hero = () => document.querySelector('[data-hero-date]');
+    flushSync(() => (document.querySelector('[data-pick-event]') as HTMLButtonElement).click());
+    expect(hero()?.getAttribute('data-pinned')).toBe('e_hero_live');
+    expect(hero()?.getAttribute('data-open')).toBe('1');
+
+    flushSync(() => (document.querySelector('[data-begin-add]') as HTMLButtonElement).click());
+    expect(hero()?.getAttribute('data-add')).toBe('1');
+    flushSync(() => (document.querySelector('[data-pick-second]') as HTMLButtonElement).click());
+    expect(hero()?.getAttribute('data-pinned')).toBe('e_hero_live,e_hero_live_b');
+    expect(hero()?.getAttribute('data-add')).toBe('0');
+    expect(hero()?.getAttribute('data-open')).toBe('0');
+    expect(hero()?.getAttribute('data-hero-id')).toBe('e_hero_live');
+
+    flushSync(() => (document.querySelector('[data-open-second]') as HTMLButtonElement).click());
+    expect(hero()?.getAttribute('data-peek')).toBe('e_hero_live_b');
+    expect(hero()?.getAttribute('data-open')).toBe('1');
+
+    flushSync(() => (document.querySelector('[data-unpin-second]') as HTMLButtonElement).click());
+    expect(hero()?.getAttribute('data-pinned')).toBe('e_hero_live');
+    expect(hero()?.getAttribute('data-hero-id')).toBe('e_hero_live');
     unmount();
   });
 
