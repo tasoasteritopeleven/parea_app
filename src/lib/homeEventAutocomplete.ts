@@ -1,6 +1,6 @@
-import { matchesEventQuery } from './categoryFilters';
-import { isEventPast, isLiveCatalogEvent, locationMatchesQuery } from './eventDisplay';
+import { isEventPast, isLiveCatalogEvent } from './eventDisplay';
 import { foldSearchText } from './greekText';
+import { matchesHomeSearchQuery } from './homeSearchMatch';
 import type { Language } from './i18n';
 import type { Event } from '../types';
 
@@ -38,11 +38,9 @@ export function suggestHomeEvents(
   for (const event of events) {
     if (!isLiveCatalogEvent(event)) continue;
     if (!includePast && isEventPast(event, now)) continue;
+    if (!matchesHomeSearchQuery(event, query, language)) continue;
     const title = foldSearchText(event.title);
     const titleHit = title.includes(q);
-    const locHit = locationMatchesQuery(event.locationArea, query, language);
-    const restHit = matchesEventQuery(event, query);
-    if (!titleHit && !locHit && !restHit) continue;
     const score = title.startsWith(q) ? 3 : titleHit ? 2 : 1;
     scored.push({ event, score });
   }

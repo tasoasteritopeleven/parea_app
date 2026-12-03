@@ -6,6 +6,7 @@ import { getHomeMoodById } from '../lib/homeMoodConstants';
 import { useHomeUrlFilters } from './useHomeUrlFilters';
 import { useHomeGeoDistance } from './useHomeGeoDistance';
 import { useEventsResource } from './useEventsQuery';
+import { useLanguage } from '../lib/i18n';
 
 export interface UseHomeEventFeedOptions {
   feedType: 'For You' | 'Discover';
@@ -19,6 +20,7 @@ export function useHomeEventFeed({
   isSeekingHost,
 }: UseHomeEventFeedOptions) {
   const { events, isLoading, isError, isRefreshing, refetch } = useEventsResource();
+  const { language } = useLanguage();
   const currentUser = useStore((s) => s.currentUser);
   const availability = useStore((s) => s.userSettings.availability);
   const filters = useHomeUrlFilters();
@@ -42,6 +44,7 @@ export function useHomeEventFeed({
         isSeekingHost,
         getDistance,
         schedule: filters.schedule,
+        language,
       }),
     [
       events,
@@ -59,6 +62,7 @@ export function useHomeEventFeed({
       isSeekingHost,
       getDistance,
       filters.schedule,
+      language,
     ],
   );
 

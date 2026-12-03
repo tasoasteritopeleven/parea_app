@@ -44,6 +44,32 @@ describe('suggestHomeEvents', () => {
     expect(suggestHomeEvents(catalog, '  ', 'el')).toEqual([]);
   });
 
+  it('hides location-only past hits until includePast is on', () => {
+    const now = new Date('2026-12-03T12:00:00');
+    const past = event({
+      id: 'old-tavros',
+      title: 'Warehouse vinyl night',
+      description: 'Late set in an old plant.',
+      tags: ['vinyl'],
+      date: '2025-11-01',
+      time: '21:00',
+      locationArea: 'Tavros, Athens',
+    });
+    const upcoming = event({
+      id: 'soon-tavros',
+      title: 'Warehouse later',
+      date: '2026-12-20',
+      time: '21:00',
+      locationArea: 'Tavros, Athens',
+    });
+    expect(suggestHomeEvents([past, upcoming], 'Ταύρος', 'el', { now }).map((e) => e.id)).toEqual([
+      'soon-tavros',
+    ]);
+    expect(
+      suggestHomeEvents([past, upcoming], 'Ταύρος', 'el', { now, includePast: true }).map((e) => e.id),
+    ).toEqual(['soon-tavros', 'old-tavros']);
+  });
+
   it('excludes past events before ranking unless the past toggle is on', () => {
     const now = new Date('2026-12-03T12:00:00');
     const past = event({ id: 'old', title: 'Release yesterday', date: '2026-12-01', time: '10:00' });

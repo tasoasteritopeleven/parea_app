@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { LanguageProvider } from '../lib/LanguageProvider';
+import { queryKeys } from '../lib/queryClient';
 import { useStore } from '../store';
 import type { Event } from '../types';
 import { useHomePageController } from './useHomePageController';
@@ -20,6 +21,10 @@ function Probe() {
         data-open={ctrl.conditionsOpen ? '1' : '0'}
         data-menu={ctrl.showSearchSuggestions ? '1' : '0'}
         data-query={ctrl.searchQuery}
+        data-past-count={String(ctrl.quietReveal.pastCount)}
+        data-show-past={ctrl.quietReveal.showPast ? '1' : '0'}
+        data-match-ids={ctrl.eventMatches.map((event) => event.id).join(',')}
+        data-shown-ids={ctrl.shownEvents.map((event) => event.id).join(',')}
       />
       <input
         data-hero-search
@@ -32,6 +37,12 @@ function Probe() {
       </button>
       <button type="button" data-type-edit onClick={() => ctrl.handleHeroSearchInput('Concert')}>
         edit
+      </button>
+      <button type="button" data-type-tavros onClick={() => ctrl.handleHeroSearchInput('Ταύρος')}>
+        tavros
+      </button>
+      <button type="button" data-toggle-past onClick={ctrl.quietReveal.onTogglePast}>
+        past
       </button>
       <button
         type="button"
@@ -49,6 +60,7 @@ function Probe() {
 
 function mount(node: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } });
+  client.setQueryData(queryKeys.events, useStore.getState().events);
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -77,6 +89,23 @@ function seedHeroEvent(): Event {
     id: 'e_hero_live',
     title: 'Friday gig',
     date: '2026-12-04',
+    time: '21:00',
+    status: 'active',
+  };
+  useStore.setState({ events: [...s.events.filter((row) => row.id !== event.id), event] });
+  return event;
+}
+
+function seedPastTavrosEvent(): Event {
+  const s = useStore.getState();
+  const event: Event = {
+    ...s.events[0],
+    id: 'e_tavros_past',
+    title: 'Warehouse vinyl night',
+    description: 'Late set in an old plant.',
+    tags: ['vinyl'],
+    locationArea: 'Tavros, Athens',
+    date: '2025-11-01',
     time: '21:00',
     status: 'active',
   };
@@ -127,6 +156,25 @@ describe('useHomePageController greeting widget', () => {
     flushSync(() => (document.querySelector('[data-type-edit]') as HTMLButtonElement).click());
     expect(document.querySelector('[data-menu]')?.getAttribute('data-menu')).toBe('1');
     expect(document.querySelector('[data-query]')?.getAttribute('data-query')).toBe('Concert');
+    unmount();
+  });
+
+  it('reveals a past location-only hit when Past ones turns on, without changing the query', () => {
+    seedPastTavrosEvent();
+    const { unmount } = mount(<Probe />);
+    flushSync(() => (document.querySelector('[data-type-tavros]') as HTMLButtonElement).click());
+
+    const hero = () => document.querySelector('[data-query]');
+    expect(hero()?.getAttribute('data-query')).toBe('Ταύρος');
+    expect(Number(hero()?.getAttribute('data-past-count'))).toBeGreaterThan(0);
+    expect(hero()?.getAttribute('data-match-ids')?.split(',') ?? []).not.toContain('e_tavros_past');
+    expect(hero()?.getAttribute('data-shown-ids')?.split(',') ?? []).not.toContain('e_tavros_past');
+
+    flushSync(() => (document.querySelector('[data-toggle-past]') as HTMLButtonElement).click());
+    expect(hero()?.getAttribute('data-query')).toBe('Ταύρος');
+    expect(hero()?.getAttribute('data-show-past')).toBe('1');
+    expect(hero()?.getAttribute('data-match-ids')?.split(',') ?? []).toContain('e_tavros_past');
+    expect(hero()?.getAttribute('data-shown-ids')?.split(',') ?? []).toContain('e_tavros_past');
     unmount();
   });
 });

@@ -9,6 +9,7 @@ import { useHomeScrollToFilters } from './useHomeScrollToFilters';
 import { useStoryEvents } from './useStoryEvents';
 import { getDefaultHomeSearchSuggestions } from '../lib/homeSearchSuggestions';
 import { resolveHomeHeroEvent, suggestHomeEvents } from '../lib/homeEventAutocomplete';
+import { matchesHomeSearchQuery } from '../lib/homeSearchMatch';
 import { useLanguage } from '../lib/i18n';
 import type { Event } from '../types';
 import { DESKTOP_DOCK_QUERY, useMediaQuery } from './useMediaQuery';
@@ -89,23 +90,18 @@ export function useHomePageController() {
   }, [buckets, showConflicts, showFull, showJoined, showPast]);
 
   const storyEvents = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     let scheduled = isScheduleFilterActive(schedule)
       ? catalogStories.filter((event) => eventMatchesSchedule(event, schedule))
       : catalogStories;
-    if (q) {
-      scheduled = scheduled.filter((event) => {
-        const inTitle = event.title.toLowerCase().includes(q);
-        const inTags = (event.tags ?? []).some((tag) => tag.toLowerCase().includes(q));
-        return inTitle || inTags;
-      });
+    if (searchQuery.trim()) {
+      scheduled = scheduled.filter((event) => matchesHomeSearchQuery(event, searchQuery, language));
     }
     if (hidePast) scheduled = scheduled.filter((event) => !isEventPast(event));
     return storiesWithoutFeedDupes(
       scheduled,
       new Set(shownEvents.slice(0, visibleEventsCount).map((event) => event.id)),
     );
-  }, [catalogStories, schedule, shownEvents, visibleEventsCount, searchQuery, hidePast]);
+  }, [catalogStories, schedule, shownEvents, visibleEventsCount, searchQuery, hidePast, language]);
 
   useEffect(() => {
     if (initialSearch && searchQuery === initialSearch) {
