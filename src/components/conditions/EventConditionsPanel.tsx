@@ -26,7 +26,7 @@ import { useForecast, useMyLocation, useTravelTime } from '../../hooks/useCondit
 import { useEventCarpool } from '../../hooks/useEventCarpool';
 import { canOpenConversation } from '../../lib/chatPermissions';
 import { chatSendError } from '../../lib/chatSend';
-import { dateProposalMessage } from '../../lib/conditions/dateProposal';
+import { DATE_PROPOSAL_CHAT_TOAST, dateProposalMessage } from '../../lib/conditions/dateProposal';
 import type { CoverTone } from '../../lib/coverTone';
 import type { Event } from '../../types';
 import { WeatherIcon } from './WeatherIcon';
@@ -205,7 +205,7 @@ export function EventConditionsPanel({
       toast.error(t(sendErr.el, sendErr.en));
       return;
     }
-    toast.success(t('Η ψηφοφορία μπήκε στη συνομιλία της παρέας', 'The poll is in your group chat'));
+    toast.success(t(DATE_PROPOSAL_CHAT_TOAST.el, DATE_PROPOSAL_CHAT_TOAST.en));
   };
 
   const kind = hour ? weatherKind(hour.code) : null;
