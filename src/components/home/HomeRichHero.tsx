@@ -1,11 +1,12 @@
 import { RefObject } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { Search, ShieldCheck, Map as MapIcon, CheckCircle2, Users } from 'lucide-react';
+import { ShieldCheck, Map as MapIcon, CheckCircle2, Users } from 'lucide-react';
 import { useLanguage } from '../../lib/i18n';
 import { HOME_TYPO } from '../../lib/typographyTokens';
 import type { HomeThemedTokens } from '../../lib/homeThemedTokens';
 import { HomeSearchDropdown } from './HomeSearchDropdown';
+import { HeroSearchForm } from './HeroSearchForm';
 import { HomeEventCompareStrip, HomeHeroAddCompareButton, type HomeHeroCompareProps } from './HomeEventCompare';
 import { cn } from '../../lib/utils';
 import { ConditionsPhotoBackdrop } from '../conditions/ConditionsPhotoBackdrop';
@@ -98,29 +99,19 @@ export function HomeRichHero({
 
         {/* Search-primary: map as an icon affordance, help as a quiet text link */}
         <div className="flex gap-3 items-center flex-wrap">
-          <div ref={searchRef} className="relative flex-1 min-w-[12rem] max-w-md overflow-visible">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 z-10 text-gray-500" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-              onFocus={onSearchFocus}
-              placeholder={
-                compare?.addMode
-                  ? t('Πρόσθεσε εκδήλωση για σύγκριση', 'Add an event to compare')
-                  : t('home.hero.search_placeholder', 'Αναζήτηση εκδήλωσης ή περιοχής')
-              }
-              className={cn('hero-search-field search-control w-full h-9 pl-9 pr-11 rounded-full shadow-soft focus:outline-none focus:ring-2', tok.heroSearchInput)}
-            />
-            <button
-              type="button"
-              onClick={() => navigate('/nearby')}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full text-gray-600 hover:bg-gray-100"
-              title={t('Εμφάνιση στον χάρτη', 'View on Map')}
-              aria-label={t('Εμφάνιση στον χάρτη', 'View on Map')}
-            >
-              <MapIcon className="w-4 h-4" aria-hidden />
-            </button>
+          <HeroSearchForm
+            searchRef={searchRef}
+            value={searchQuery}
+            onChange={onSearchChange}
+            onFocus={onSearchFocus}
+            placeholder={
+              compare?.addMode
+                ? t('Πρόσθεσε εκδήλωση για σύγκριση', 'Add an event to compare')
+                : t('home.hero.search_placeholder', 'Αναζήτηση εκδήλωσης ή περιοχής')
+            }
+            showMapPin
+            className="min-w-[12rem]"
+          >
             <HomeSearchDropdown
               popularSuggestions={searchSuggestions}
               onPick={onPickSuggestion}
@@ -129,7 +120,7 @@ export function HomeRichHero({
               eventMatches={eventMatches}
               onPickEvent={onPickEvent}
             />
-          </div>
+          </HeroSearchForm>
           <button
             type="button"
             onClick={() => navigate('/help?topic=groups')}

@@ -213,6 +213,7 @@ html[data-chat-hat='composer'] .chat-hat-fab[data-placed] {
   right: auto;
 }
 
+/* Greeting / Πριν πας in-widget search: white fill, dark text (not theme glass). */
 .hero-search-field {
   background-color: #ffffff;
   color: #171614;
