@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { toast } from 'sonner';
-import { CalendarClock, Car, Footprints, LocateFixed, Lightbulb, Users } from 'lucide-react';
+import { CalendarClock, Car, ChevronRight, Footprints, LocateFixed, Lightbulb, Users } from 'lucide-react';
 import { useStore } from '../../store';
 import { useChatStore } from '../../store/chatStore';
 import { useLanguage } from '../../lib/i18n';
@@ -10,16 +10,23 @@ import { formatPlanWhenDay } from '../../lib/dateLocale';
 import { getEventDateRange } from '../../lib/eventCalendarExport';
 import { isLiveCatalogEvent } from '../../lib/eventDisplay';
 import { parseDurationHours } from '../../lib/miniOutings';
-import { buildAdvice, isWet, rainAdjustedLeaveBy, rainDelayMinutes, type ConditionLevel } from '../../lib/conditions/advice';
+import { buildAdvice, isWet, rainAdjustedLeaveBy, type ConditionLevel } from '../../lib/conditions/advice';
 import { attendanceChange, eventAttendance, markAttendanceSeen } from '../../lib/conditions/attendance';
+import { buildEventChecklist, loadEventChecklistState } from '../../lib/conditions/checklist';
 import { suggestSlots } from '../../lib/conditions/reschedule';
 import { eventSetting, SETTING_LABEL } from '../../lib/conditions/setting';
 import { leaveBy, trafficLevel, TRAFFIC_LABEL } from '../../lib/conditions/traffic';
+import {
+  compareTransportModes,
+  pickNonCarAlternative,
+  type ParkingDifficulty,
+} from '../../lib/conditions/transport';
 import { dayOf, daysUntilForecast, forecastAt, hourKey, weatherKind, WEATHER_LABEL, worstHourBetween } from '../../lib/conditions/weather';
 import { useForecast, useMyLocation, useTravelTime } from '../../hooks/useConditions';
+import { useEventCarpool } from '../../hooks/useEventCarpool';
 import { canOpenConversation } from '../../lib/chatPermissions';
-import { dateProposalMessage } from '../../lib/conditions/dateProposal';
 import { chatSendError } from '../../lib/chatSend';
+import { dateProposalMessage } from '../../lib/conditions/dateProposal';
 import type { CoverTone } from '../../lib/coverTone';
 import type { Event } from '../../types';
 import { WeatherIcon } from './WeatherIcon';
@@ -28,6 +35,12 @@ const LEVEL_DOT: Record<ConditionLevel, string> = {
   good: 'bg-emerald-500',
   watch: 'bg-amber-500',
   risk: 'bg-rose-500',
+};
+
+const PARKING_TONE: Record<ParkingDifficulty, string> = {
+  easy: 'text-emerald-700 dark:text-emerald-400',
+  moderate: 'text-amber-700 dark:text-amber-400',
+  hard: 'text-rose-700 dark:text-rose-400',
 };
 
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -52,11 +65,13 @@ export function EventConditionsPanel({
   compact = false,
   onPhotoFooter = false,
   coverTone,
+  onOpenExtended,
 }: {
   event: Event;
   compact?: boolean;
   onPhotoFooter?: boolean;
   coverTone?: CoverTone;
+  onOpenExtended?: () => void;
 }) {
   const { t, language } = useLanguage();
   const me = useStore((s) => s.currentUser);
@@ -90,8 +105,26 @@ export function EventConditionsPanel({
 
   const firstLeave = travel && start ? leaveBy(start, travel.minutes) : null;
   const originHour = firstLeave ? forecastAt(originForecast, firstLeave) : null;
-  const rainExtra = rainDelayMinutes(travel, isWet(originHour) || isWet(hour));
   const leave = travel && start ? rainAdjustedLeaveBy(start, travel, hour, originHour) : null;
+
+  const transportSummary = useMemo(
+    () =>
+      compareTransportModes({
+        event,
+        origin: location.position,
+        travel,
+        start,
+        wet: isWet(originHour) || isWet(hour),
+      }),
+    [event, location.position, travel, start, originHour, hour],
+  );
+  const nonCarAlt = useMemo(() => pickNonCarAlternative(transportSummary), [transportSummary]);
+  const carpool = useEventCarpool({
+    event,
+    groups,
+    users,
+    selfUserId: me?.id ?? 'guest_self',
+  });
 
   const cancelled = !isLiveCatalogEvent(event);
   const attendance = eventAttendance(event, groups);
@@ -172,7 +205,7 @@ export function EventConditionsPanel({
       toast.error(t(sendErr.el, sendErr.en));
       return;
     }
-    toast.success(t('Η πρόταση μπήκε στη συνομιλία της παρέας', 'The proposal is in your group chat'));
+    toast.success(t('Η ψηφοφορία μπήκε στη συνομιλία της παρέας', 'The poll is in your group chat'));
   };
 
   const kind = hour ? weatherKind(hour.code) : null;
@@ -194,152 +227,258 @@ export function EventConditionsPanel({
     : '';
 
   return (
-    <div className="space-y-4" data-event-conditions="" data-cover-tone={coverTone}>
-      {cancelled ? (
-        <p className="flex items-center gap-2 text-xs font-bold text-ink">
-          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500" aria-hidden />
-          {t('Η εκδήλωση ακυρώθηκε', 'This event was cancelled')}
-        </p>
-      ) : advice && (
-        <p className="flex items-center gap-2 text-xs font-bold text-ink">
-          <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', LEVEL_DOT[advice.level])} aria-hidden />
-          {advice.level === 'good'
-            ? t('Όλα δείχνουν καλά', 'All looks good')
-            : advice.level === 'watch'
-              ? t('Χρειάζεται λίγη προσοχή', 'Worth a little care')
-              : t('Υπάρχει κίνδυνος να χαλάσει', 'At risk of falling through')}
-        </p>
-      )}
+    <div className="space-y-3" data-event-conditions="" data-cover-tone={coverTone}>
+      <div className="space-y-3.5 rounded-2xl border border-border/75 bg-surface-raised/88 p-3.5 shadow-soft backdrop-blur-md">
+        {cancelled ? (
+          <p className="flex items-center gap-2 text-xs font-bold text-ink">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500" aria-hidden />
+            {t('Η εκδήλωση ακυρώθηκε', 'This event was cancelled')}
+          </p>
+        ) : advice && (
+          <p className="flex items-center gap-2 text-xs font-bold text-ink">
+            <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', LEVEL_DOT[advice.level])} aria-hidden />
+            {advice.level === 'good'
+              ? t('Όλα δείχνουν καλά', 'All looks good')
+              : advice.level === 'watch'
+                ? t('Χρειάζεται λίγη προσοχή', 'Worth a little care')
+                : t('Υπάρχει κίνδυνος να χαλάσει', 'At risk of falling through')}
+          </p>
+        )}
 
-      <ul className="space-y-3">
-        {/* Weather at the event's hour (moot once it is cancelled) */}
-        {!cancelled && (
-        <Row icon={kind ? <WeatherIcon kind={kind} isDay={hour?.isDay} className="h-4 w-4" /> : <WeatherIcon kind="partly" className="h-4 w-4" />}>
-          {hour && kind ? (
-            <>
-              <p className="font-bold text-ink">
-                {hour.tempC}° · {t(WEATHER_LABEL[kind].el, WEATHER_LABEL[kind].en)} · {t('βροχή', 'rain')} {hour.rainChance}%
-              </p>
-              <p className="text-xs font-medium text-ink-muted">
-                {t(SETTING_LABEL[setting].el, SETTING_LABEL[setting].en)}
-                {hour.windKmh >= 25 ? ` · ${t('αέρας', 'wind')} ${hour.windKmh} km/h` : ''}
-              </p>
-            </>
-          ) : waitDays > 0 ? (
-            <p className="font-medium text-ink">
-              {t(
-                `Η πρόγνωση για εκείνη τη μέρα θα βγει σε ${countNoun(waitDays, 'μέρα', 'μέρες')}`,
-                `The forecast for that day arrives in ${countNoun(waitDays, 'day', 'days')}`,
+        <ul className="space-y-3">
+          {/* Weather at the event's hour (moot once it is cancelled) */}
+          {!cancelled && (
+            <Row icon={kind ? <WeatherIcon kind={kind} isDay={hour?.isDay} className="h-4 w-4" /> : <WeatherIcon kind="partly" className="h-4 w-4" />}>
+              {hour && kind ? (
+                <>
+                  <p className="font-bold text-ink">
+                    {hour.tempC}° · {t(WEATHER_LABEL[kind].el, WEATHER_LABEL[kind].en)} · {t('Βροχή', 'Rain')} {hour.rainChance}%
+                  </p>
+                  <p className="text-xs font-medium text-ink-muted">
+                    {t(SETTING_LABEL[setting].el, SETTING_LABEL[setting].en)}
+                    {hour.windKmh >= 25 ? ` · ${t('αέρας', 'wind')} ${hour.windKmh} km/h` : ''}
+                  </p>
+                </>
+              ) : waitDays > 0 ? (
+                <p className="font-medium text-ink">
+                  {t(
+                    `Η πρόγνωση για εκείνη τη μέρα θα βγει σε ${countNoun(waitDays, 'μέρα', 'μέρες')}`,
+                    `The forecast for that day arrives in ${countNoun(waitDays, 'day', 'days')}`,
+                  )}
+                </p>
+              ) : status === 'loading' ? (
+                <p role="status" className="h-4 w-40 animate-pulse rounded bg-surface">
+                  <span className="sr-only">{t('Φόρτωση πρόγνωσης', 'Loading forecast')}</span>
+                </p>
+              ) : (
+                <p className="font-medium text-ink-muted">{t('Η πρόγνωση δεν είναι διαθέσιμη αυτή τη στιγμή', 'The forecast is unavailable right now')}</p>
+              )}
+            </Row>
+          )}
+
+          {/* The trip, only with the person's own permission */}
+          {!cancelled && (
+            <Row icon={travel?.mode === 'walk' ? <Footprints className="h-4 w-4 text-ink-muted" aria-hidden /> : <Car className="h-4 w-4 text-ink-muted" aria-hidden />}>
+              {!coords ? (
+                <p className="font-medium text-ink-muted">{t('Το ακριβές σημείο ανακοινώνεται στην παρέα', 'The exact spot is shared with the group')}</p>
+              ) : location.status === 'on' && travel && leave ? (
+                <>
+                  <p className="flex flex-wrap items-baseline gap-x-1.5 font-bold text-ink">
+                    <span>
+                      ~{travel.minutes}′ {travel.mode === 'walk' ? t('με τα πόδια', 'on foot') : t('με αυτοκίνητο', 'by car')} · {t('φύγε', 'leave')} {hm(leave)}
+                    </span>
+                    {travel.mode === 'drive' && (
+                      <span
+                        className={cn('text-xs font-semibold', PARKING_TONE[transportSummary.parking.difficulty])}
+                        data-summary-parking={transportSummary.parking.difficulty}
+                      >
+                        · {t(transportSummary.parking.labelEl, transportSummary.parking.labelEn)}
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-xs font-medium text-ink-muted">
+                    {travel.mode === 'drive' ? `${t(TRAFFIC_LABEL[trafficLevel(travel.trafficFactor)].el, TRAFFIC_LABEL[trafficLevel(travel.trafficFactor)].en)} · ` : ''}
+                    {sourceLabel} · {t('το βλέπεις μόνο εσύ', 'only you see this')}
+                  </p>
+                  {((travel.mode === 'drive' && nonCarAlt) || carpool.driverCount > 0) && (
+                    <div
+                      className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-2xs font-semibold"
+                      data-summary-commute-extras=""
+                    >
+                      {travel.mode === 'drive' && nonCarAlt && (
+                        <span className="tabular-nums text-ink-muted">
+                          {nonCarAlt.mode === 'walk'
+                            ? t(`ή περπάτημα ~${nonCarAlt.minutes}′`, `or walk ~${nonCarAlt.minutes}m`)
+                            : t(`ή ΜΜΜ ~${nonCarAlt.minutes}′`, `or transit ~${nonCarAlt.minutes}m`)}
+                        </span>
+                      )}
+                      {travel.mode === 'drive' && nonCarAlt && carpool.driverCount > 0 && (
+                        <span className="text-ink-muted" aria-hidden>·</span>
+                      )}
+                      {carpool.driverCount > 0 && (
+                        onOpenExtended ? (
+                          <button
+                            type="button"
+                            onClick={onOpenExtended}
+                            className="text-left text-emerald-700 hover:underline dark:text-emerald-400"
+                          >
+                            {t(
+                              `Carpool στην παρέα (${countNoun(carpool.totalFreeSeats, 'θέση', 'θέσεις')}${carpool.firstDriverName ? ` · ${carpool.firstDriverName}` : ''})`,
+                              `Group carpool (${countNoun(carpool.totalFreeSeats, 'seat', 'seats')}${carpool.firstDriverName ? ` · ${carpool.firstDriverName}` : ''})`,
+                            )}
+                          </button>
+                        ) : (
+                          <span className="text-emerald-700 dark:text-emerald-400">
+                            {t(
+                              `Carpool στην παρέα (${countNoun(carpool.totalFreeSeats, 'θέση', 'θέσεις')})`,
+                              `Group carpool (${countNoun(carpool.totalFreeSeats, 'seat', 'seats')})`,
+                            )}
+                          </span>
+                        )
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : location.status === 'unsupported' ? (
+                <p className="font-medium text-ink-muted">{t('Η συσκευή δεν δίνει τοποθεσία', 'This device cannot share a location')}</p>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={location.enable}
+                    disabled={location.status === 'asking'}
+                    className="tap-area inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border bg-surface-raised px-3 text-xs font-bold text-ink hover:bg-surface disabled:opacity-60"
+                  >
+                    <LocateFixed className="h-3.5 w-3.5" aria-hidden />
+                    {location.status === 'asking' ? t('Περιμένω την άδεια…', 'Waiting for permission…') : t('Πόσο θα κάνω να πάω;', 'How long will it take me?')}
+                  </button>
+                  <p className="mt-1 text-xs font-medium text-ink-muted">
+                    {location.status === 'denied'
+                      ? t('Δεν δόθηκε άδεια τοποθεσίας. Μπορείς να την αλλάξεις από τον browser.', 'Location was not allowed. You can change it in your browser.')
+                      : t(
+                          'Με την άδειά σου. Στέλνουμε μια στρογγυλεμένη θέση για την εκτίμηση διαδρομής.',
+                          'With your permission. We send a rounded position for the travel estimate.',
+                        )}
+                  </p>
+                  <div
+                    className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-2xs font-semibold"
+                    data-summary-commute-extras=""
+                  >
+                    <span
+                      className={PARKING_TONE[transportSummary.parking.difficulty]}
+                      data-summary-parking={transportSummary.parking.difficulty}
+                    >
+                      {t(transportSummary.parking.labelEl, transportSummary.parking.labelEn)}
+                    </span>
+                    {carpool.driverCount > 0 && (
+                      <>
+                        <span className="text-ink-muted" aria-hidden>·</span>
+                        {onOpenExtended ? (
+                          <button
+                            type="button"
+                            onClick={onOpenExtended}
+                            className="text-left text-emerald-700 hover:underline dark:text-emerald-400"
+                          >
+                            {t(
+                              `Carpool στην παρέα (${countNoun(carpool.totalFreeSeats, 'θέση', 'θέσεις')})`,
+                              `Group carpool (${countNoun(carpool.totalFreeSeats, 'seat', 'seats')})`,
+                            )}
+                          </button>
+                        ) : (
+                          <span className="text-emerald-700 dark:text-emerald-400">
+                            {t(
+                              `Carpool στην παρέα (${countNoun(carpool.totalFreeSeats, 'θέση', 'θέσεις')})`,
+                              `Group carpool (${countNoun(carpool.totalFreeSeats, 'seat', 'seats')})`,
+                            )}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </>
+              )}
+            </Row>
+          )}
+
+          {/* Who is going, live */}
+          <Row icon={<Users className="h-4 w-4 text-ink-muted" aria-hidden />}>
+            <p className="font-bold text-ink" aria-live="polite">
+              {(cancelled ? interestedIds.length : attendance.going) > 0
+                ? cancelled
+                  ? t(
+                      countNoun(interestedIds.length, 'άτομο ενδιαφέρθηκε', 'άτομα ενδιαφέρθηκαν'),
+                      countNoun(interestedIds.length, 'person was interested', 'people were interested'),
+                    )
+                  : t(
+                      `${countNoun(attendance.going, 'άτομο πάει', 'άτομα πάνε')} σε ${countNoun(attendance.groups, 'παρέα', 'παρέες')}`,
+                      `${countNoun(attendance.going, 'person going', 'people going')} in ${countNoun(attendance.groups, 'group', 'groups')}`,
+                    )
+                : t('Δεν έχει μπει κανείς ακόμη', 'Nobody has joined yet')}
+              {!cancelled && change.delta !== 0 && (
+                <span className={cn('ml-1.5 text-xs', change.delta > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-ink-muted')}>
+                  {change.delta > 0 ? `+${change.delta}` : change.delta} {t('από την τελευταία σου ματιά', 'since you last looked')}
+                </span>
               )}
             </p>
-          ) : status === 'loading' ? (
-            <p role="status" className="h-4 w-40 animate-pulse rounded bg-surface">
-              <span className="sr-only">{t('Φόρτωση πρόγνωσης', 'Loading forecast')}</span>
+            {attendance.seatsLeft !== null && !cancelled && (
+              <p className="text-xs font-medium text-ink-muted">
+                {t(countNoun(attendance.seatsLeft, 'θέση έμεινε', 'θέσεις έμειναν'), countNoun(attendance.seatsLeft, 'seat left', 'seats left'))}
+              </p>
+            )}
+          </Row>
+        </ul>
+
+        {!cancelled && myGroup?.status === 'pending' && myGroup.dateAcceptedBy && me && (
+          myGroup.dateAcceptedBy.includes(me.id) ? (
+            <p className="text-xs font-medium text-ink-muted">
+              {t('Περιμένουμε τους υπόλοιπους για τη νέα ημερομηνία', 'Waiting for the others on the new date')}
             </p>
           ) : (
-            <p className="font-medium text-ink-muted">{t('Η πρόγνωση δεν είναι διαθέσιμη αυτή τη στιγμή', 'The forecast is unavailable right now')}</p>
-          )}
-        </Row>
+            <button
+              type="button"
+              onClick={() => acceptRescheduledDate(myGroup.id)}
+              className="tap-area inline-flex min-h-8 items-center rounded-full bg-accent px-3 text-xs font-bold text-accent-fg hover:bg-accent-strong"
+            >
+              {t('Ναι, μπορώ αυτή την ημερομηνία', 'Yes, I can make this date')}
+            </button>
+          )
         )}
 
-        {/* The trip, only with the person's own permission */}
-        {!cancelled && (
-        <Row icon={travel?.mode === 'walk' ? <Footprints className="h-4 w-4 text-ink-muted" aria-hidden /> : <Car className="h-4 w-4 text-ink-muted" aria-hidden />}>
-          {!coords ? (
-            <p className="font-medium text-ink-muted">{t('Το ακριβές σημείο ανακοινώνεται στην παρέα', 'The exact spot is shared with the group')}</p>
-          ) : location.status === 'on' && travel && leave ? (
-            <>
-              <p className="font-bold text-ink">
-                ~{travel.minutes}′ {travel.mode === 'walk' ? t('με τα πόδια', 'on foot') : t('με αυτοκίνητο', 'by car')} · {t('φύγε', 'leave')} {hm(leave)}
-              </p>
-              <p className="text-xs font-medium text-ink-muted">
-                {travel.mode === 'drive' ? `${t(TRAFFIC_LABEL[trafficLevel(travel.trafficFactor)].el, TRAFFIC_LABEL[trafficLevel(travel.trafficFactor)].en)} · ` : ''}
-                {sourceLabel} · {t('το βλέπεις μόνο εσύ', 'only you see this')}
-              </p>
-            </>
-          ) : location.status === 'unsupported' ? (
-            <p className="font-medium text-ink-muted">{t('Η συσκευή δεν δίνει τοποθεσία', 'This device cannot share a location')}</p>
-          ) : (
-            <>
+        {!cancelled && advice && advice.tips.length > 0 && (
+          <ul className="flex flex-wrap gap-1.5 border-t border-border/75 pt-2.5" aria-label={t('Συμβουλές', 'Tips')}>
+            {advice.tips.map((tip) => (
+              <li key={tip.id} className="inline-flex min-h-7 items-center gap-1 rounded-full bg-surface px-2.5 text-xs font-bold text-ink">
+                <Lightbulb className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden />
+                {t(tip.el, tip.en)}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {!cancelled && onOpenExtended && (() => {
+          const saved = loadEventChecklistState(event.id);
+          const list = buildEventChecklist(event, setting, hour, saved.customItems);
+          const done = list.filter((i) => saved.checkedIds.includes(i.id)).length;
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/75 pt-2.5 text-2xs">
+              <span className="font-semibold tabular-nums text-ink-muted">
+                {t(`Λίστα προετοιμασίας ${done}/${list.length}`, `Prep checklist ${done}/${list.length}`)}
+              </span>
               <button
                 type="button"
-                onClick={location.enable}
-                disabled={location.status === 'asking'}
-                className="tap-area inline-flex min-h-8 items-center gap-1.5 rounded-full border border-border px-3 text-xs font-bold text-ink hover:bg-surface disabled:opacity-60"
+                onClick={onOpenExtended}
+                className="tap-area inline-flex min-h-7 shrink-0 items-center gap-0.5 whitespace-nowrap font-bold text-accent-strong transition-colors hover:underline"
               >
-                <LocateFixed className="h-3.5 w-3.5" aria-hidden />
-                {location.status === 'asking' ? t('Περιμένω την άδεια…', 'Waiting for permission…') : t('Πόσο θα κάνω να πάω;', 'How long will it take me?')}
+                {t('Λίστα, ΜΜΜ & Carpool', 'Checklist, Transit & Carpool')}
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden />
               </button>
-              <p className="mt-1 text-xs font-medium text-ink-muted">
-                {location.status === 'denied'
-                  ? t('Δεν δόθηκε άδεια τοποθεσίας. Μπορείς να την αλλάξεις από τον browser.', 'Location was not allowed. You can change it in your browser.')
-                  : t(
-                      'Με την άδειά σου. Στέλνουμε μια στρογγυλεμένη θέση για την εκτίμηση διαδρομής.',
-                      'With your permission. We send a rounded position for the travel estimate.',
-                    )}
-              </p>
-            </>
-          )}
-        </Row>
-        )}
-
-        {/* Who is going, live */}
-        <Row icon={<Users className="h-4 w-4 text-ink-muted" aria-hidden />}>
-          <p className="font-bold text-ink" aria-live="polite">
-            {(cancelled ? interestedIds.length : attendance.going) > 0
-              ? cancelled
-                ? t(
-                    countNoun(interestedIds.length, 'άτομο ενδιαφέρθηκε', 'άτομα ενδιαφέρθηκαν'),
-                    countNoun(interestedIds.length, 'person was interested', 'people were interested'),
-                  )
-                : t(
-                    `${countNoun(attendance.going, 'άτομο πάει', 'άτομα πάνε')} σε ${countNoun(attendance.groups, 'παρέα', 'παρέες')}`,
-                    `${countNoun(attendance.going, 'person going', 'people going')} in ${countNoun(attendance.groups, 'group', 'groups')}`,
-                  )
-              : t('Δεν έχει μπει κανείς ακόμη', 'Nobody has joined yet')}
-            {!cancelled && change.delta !== 0 && (
-              <span className={cn('ml-1.5 text-xs', change.delta > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-ink-muted')}>
-                {change.delta > 0 ? `+${change.delta}` : change.delta} {t('από την τελευταία σου ματιά', 'since you last looked')}
-              </span>
-            )}
-          </p>
-          {attendance.seatsLeft !== null && !cancelled && (
-            <p className="text-xs font-medium text-ink-muted">
-              {t(countNoun(attendance.seatsLeft, 'θέση έμεινε', 'θέσεις έμειναν'), countNoun(attendance.seatsLeft, 'seat left', 'seats left'))}
-            </p>
-          )}
-        </Row>
-      </ul>
-
-      {!cancelled && myGroup?.status === 'pending' && myGroup.dateAcceptedBy && me && (
-        myGroup.dateAcceptedBy.includes(me.id) ? (
-          <p className="text-xs font-medium text-ink-muted">
-            {t('Περιμένουμε τους υπόλοιπους για τη νέα ημερομηνία', 'Waiting for the others on the new date')}
-          </p>
-        ) : (
-          <button
-            type="button"
-            onClick={() => acceptRescheduledDate(myGroup.id)}
-            className="tap-area inline-flex min-h-8 items-center rounded-full bg-accent px-3 text-xs font-bold text-accent-fg hover:bg-accent-strong"
-          >
-            {t('Ναι, μπορώ αυτή την ημερομηνία', 'Yes, I can make this date')}
-          </button>
-        )
-      )}
-
-      {!cancelled && advice && advice.tips.length > 0 && (
-        <ul className="flex flex-wrap gap-1.5" aria-label={t('Συμβουλές', 'Tips')}>
-          {advice.tips.map((tip) => (
-            <li key={tip.id} className="inline-flex min-h-7 items-center gap-1 rounded-full bg-surface px-2.5 text-xs font-bold text-ink">
-              <Lightbulb className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden />
-              {t(tip.el, tip.en)}
-            </li>
-          ))}
-        </ul>
-      )}
+            </div>
+          );
+        })()}
+      </div>
 
       {showAlternatives && alternatives.length > 0 && (
-        <div className="rounded-xl border border-border p-3" data-reschedule="">
+        <div className="rounded-2xl border border-border/80 bg-surface-raised/90 p-3.5 shadow-soft backdrop-blur-md" data-reschedule="">
           <p className="mb-2 flex items-center gap-1.5 text-xs font-bold text-ink">
             <CalendarClock className="h-3.5 w-3.5" aria-hidden />
             {cancelled ? t('Καλύτερες νέες ημερομηνίες', 'Best new dates') : t('Αν χαλάσει ο καιρός, καλύτερες ημερομηνίες', 'If the weather turns, better dates')}
@@ -357,7 +496,7 @@ export function EventConditionsPanel({
                   <button
                     type="button"
                     onClick={() => moveTo(s.start)}
-                    className="tap-area inline-flex min-h-7 items-center rounded-full border border-border px-2.5 text-xs font-bold text-ink hover:bg-surface"
+                    className="tap-area inline-flex min-h-7 items-center rounded-full border border-border bg-surface-raised px-2.5 text-xs font-bold text-ink hover:bg-surface"
                   >
                     {t('Μετάθεση εδώ', 'Move here')}
                   </button>
@@ -383,7 +522,7 @@ export function EventConditionsPanel({
                       onClick={() => toggleSlot(slot.id)}
                       className={cn(
                         'tap-area inline-flex min-h-7 items-center rounded-full border px-2.5 text-xs font-bold',
-                        on ? 'border-accent bg-accent-soft text-accent-strong' : 'border-border text-ink hover:bg-surface',
+                        on ? 'border-accent bg-accent-soft text-accent-strong' : 'border-border bg-surface-raised text-ink hover:bg-surface',
                       )}
                     >
                       {t(slot.el, slot.en)}
@@ -397,7 +536,7 @@ export function EventConditionsPanel({
             <button
               type="button"
               onClick={proposeToGroup}
-              className="tap-area mt-2 inline-flex min-h-8 items-center rounded-full bg-accent px-3 text-xs font-bold text-accent-fg hover:bg-accent-strong"
+              className="tap-area mt-2.5 inline-flex min-h-8 items-center rounded-full bg-accent px-3 text-xs font-bold text-accent-fg hover:bg-accent-strong"
             >
               {t('Πρότεινέ τες στην παρέα', 'Suggest them to the group')}
             </button>
@@ -416,7 +555,7 @@ export function EventConditionsPanel({
       {forecast && (
         <p
           className={cn(
-            'text-2xs font-medium',
+            'text-center text-2xs font-medium tabular-nums',
             onPhotoFooter || coverTone === 'dark'
               ? 'text-white/90 drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)]'
               : 'text-ink-muted',

@@ -3,7 +3,6 @@ import { toast } from 'sonner';
 import {
   CalendarClock,
   Car,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -11,7 +10,6 @@ import {
   Droplets,
   ExternalLink,
   Footprints,
-  Lightbulb,
   LocateFixed,
   Lock,
   Sunrise,
@@ -37,6 +35,7 @@ import { attendanceChange, eventAttendance, markAttendanceSeen } from '../../lib
 import { suggestSlots } from '../../lib/conditions/reschedule';
 import { eventSetting, SETTING_LABEL } from '../../lib/conditions/setting';
 import { leaveBy, trafficLevel, TRAFFIC_LABEL, type TrafficLevel } from '../../lib/conditions/traffic';
+import { assessVenueParking, type ParkingDifficulty } from '../../lib/conditions/transport';
 import {
   dayOf,
   daysUntilForecast,
@@ -56,6 +55,10 @@ import { useForecast, useMyLocation, useTravelTime } from '../../hooks/useCondit
 import type { CoverTone } from '../../lib/coverTone';
 import type { Event } from '../../types';
 import { WeatherIcon } from './WeatherIcon';
+import { PreEventChecklistCard } from './PreEventChecklistCard';
+import { TransportParkingCard } from './TransportParkingCard';
+import { VibeEnergyCard } from './VibeEnergyCard';
+import { BackupPlanCard } from './BackupPlanCard';
 
 const hm = (d: Date) =>
   `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -101,6 +104,12 @@ const TRAFFIC_DOT: Record<TrafficLevel, string> = {
   light: 'bg-emerald-500',
   moderate: 'bg-amber-500',
   heavy: 'bg-rose-500',
+};
+
+const PARKING_TEXT: Record<ParkingDifficulty, string> = {
+  easy: 'text-emerald-700 dark:text-emerald-400',
+  moderate: 'text-amber-700 dark:text-amber-400',
+  hard: 'text-rose-700 dark:text-rose-400',
 };
 
 const FACTOR_SHORT: Record<'weather' | 'access' | 'attendance', { el: string; en: string }> = {
@@ -469,6 +478,20 @@ export function EventConditionsExtendedPanel({
         </div>
       )}
 
+      {/* 1.5. Urgent Automatic Plan B when cancelled or facing weather risk */}
+      {(cancelled || advice?.weatherRisk) && (
+        <BackupPlanCard
+          event={event}
+          allEvents={events}
+          groups={groups}
+          trigger={cancelled ? 'cancelled' : 'weather'}
+          myGroup={myGroup}
+          me={me}
+          companyJoinRequests={companyJoinRequests}
+          blockedUserIds={blockedUserIds}
+        />
+      )}
+
       {/* 2. Contrasting 2-Column Bento: Ambient Weather + Elevated Commute */}
       {!cancelled && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -631,6 +654,14 @@ export function EventConditionsExtendedPanel({
                   <p className="font-semibold text-ink">
                     ~{travel.minutes + rainExtra}′ · {travel.mode === 'walk' ? t('Περπάτημα', 'Walking') : t('Οδήγηση', 'Driving')} ({travel.km.toFixed(1)} km)
                   </p>
+                  {travel.mode === 'drive' && (() => {
+                    const p = assessVenueParking(event, start);
+                    return (
+                      <p className={cn('mt-0.5 text-2xs font-semibold', PARKING_TEXT[p.difficulty])}>
+                        {t(p.labelEl, p.labelEn)} (+{p.extraMinutes}′)
+                      </p>
+                    );
+                  })()}
                   {rainExtra > 0 && (
                     <p className="mt-0.5 text-2xs text-sky-700 dark:text-sky-300">
                       {t(`Περιλαμβάνει +${rainExtra}′ λόγω βροχής`, `Includes +${rainExtra}m rain buffer`)}
@@ -681,6 +712,24 @@ export function EventConditionsExtendedPanel({
             )}
           </div>
         </div>
+      )}
+
+      {/* 2.5. Transport Mode & Parking Comparison (Drive vs Transit vs Walk) */}
+      {!cancelled && (
+        <TransportParkingCard
+          event={event}
+          origin={location.position}
+          travel={travel}
+          start={start}
+          wet={isWet(originHour) || isWet(hour)}
+          locationStatus={location.status}
+          onEnableLocation={location.enable}
+          myGroup={myGroup}
+          me={me}
+          groups={groups}
+          companyJoinRequests={companyJoinRequests}
+          blockedUserIds={blockedUserIds}
+        />
       )}
 
       {/* 3. Visual Timelines: Equal-Height Hourly Ribbon + Aligned 3-Node Traffic Stepper */}
@@ -880,22 +929,37 @@ export function EventConditionsExtendedPanel({
         )}
       </div>
 
-      {/* 5. Warm-Tinted Smart Prep Callout */}
-      {!cancelled && extendedTips.length > 0 && (
-        <div className="space-y-2 rounded-2xl border border-amber-500/30 bg-surface-raised/88 px-3.5 py-3 shadow-soft backdrop-blur-md">
-          <h3 className="flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
-            <Lightbulb className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden />
-            {t('Προετοιμασία πριν φύγεις', 'Prep before you go')}
-          </h3>
-          <ul className="space-y-1.5">
-            {extendedTips.map((tip) => (
-              <li key={tip.id} className="flex items-center gap-2 text-xs font-medium leading-snug text-ink">
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
-                <span>{t(tip.el, tip.en)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+      {/* 4.5. Vibe & Social Energy Fit */}
+      {!cancelled && <VibeEnergyCard event={event} groups={groups} me={me} />}
+
+      {/* 5. Interactive Pre-Event Checklist with Reminder & Group Split */}
+      {!cancelled && (
+        <PreEventChecklistCard
+          event={event}
+          setting={setting}
+          hour={hour}
+          start={start}
+          weatherTips={extendedTips}
+          myGroup={myGroup}
+          me={me}
+          groups={groups}
+          companyJoinRequests={companyJoinRequests}
+          blockedUserIds={blockedUserIds}
+        />
+      )}
+
+      {/* 5.5. Proactive Plan B Backup Switch (collapsed when conditions are fine) */}
+      {!cancelled && !advice?.weatherRisk && (
+        <BackupPlanCard
+          event={event}
+          allEvents={events}
+          groups={groups}
+          trigger="proactive"
+          myGroup={myGroup}
+          me={me}
+          companyJoinRequests={companyJoinRequests}
+          blockedUserIds={blockedUserIds}
+        />
       )}
 
       {/* 6. Smart Alternative Dates & Hours Advisor */}
