@@ -53,6 +53,7 @@ export function SmartLinkDiscoveryBanner({
     <div
       role="region"
       aria-label={t('Νέα λειτουργία έξυπνων καρτών', 'New smart links feature')}
+      data-smart-link-banner=""
       className={cn(
         'flex items-center gap-2 border-b border-border/70 bg-accent-soft/55 px-3 py-1.5 text-2xs text-ink shrink-0 dark:bg-accent-soft/25',
         className,
@@ -66,8 +67,8 @@ export function SmartLinkDiscoveryBanner({
           onOpenPicker ? 'hover:opacity-90 cursor-pointer' : 'cursor-default',
         )}
       >
-        <span className="inline-flex items-center gap-1 font-bold text-accent align-baseline">
-          <span>Parea Smart Links</span>
+        <span className="inline-flex items-center gap-1 font-bold text-ink align-baseline">
+          <span>{t('Έξυπνοι σύνδεσμοι Parea', 'Parea Smart Links')}</span>
           <Link2 className="inline-block h-3.5 w-3.5 shrink-0 align-text-bottom" aria-hidden />
           <span aria-hidden>·</span>
         </span>{' '}
@@ -77,7 +78,7 @@ export function SmartLinkDiscoveryBanner({
             'New feature! Share info from the page/cards (weather, traffic, map, cost, compare) by typing / at the start or via the link icon above',
           )}{' '}
           <span className="inline-flex items-baseline whitespace-nowrap">
-            <Link2 className="inline-block h-3.5 w-3.5 shrink-0 text-accent align-text-bottom" aria-hidden />.
+            <Link2 className="inline-block h-3.5 w-3.5 shrink-0 text-ink align-text-bottom" aria-hidden />.
           </span>
         </span>
       </button>
