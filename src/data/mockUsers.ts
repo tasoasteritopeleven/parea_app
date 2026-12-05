@@ -35,7 +35,8 @@ export const mockUsers: User[] = [
     paymentVerified: true,
     idVerified: false,
     isOrganizer: false,
-    connections: ['u1', 'u3', 'u4']
+    connections: ['u1', 'u3', 'u4'],
+    discoveryPrefs: { schedule: ['weekends', 'weekday_evenings'] }
   },
   {
     id: 'u3',
@@ -53,7 +54,8 @@ export const mockUsers: User[] = [
     paymentVerified: false,
     idVerified: false,
     isOrganizer: false,
-    connections: ['u1', 'u2', 'org1']
+    connections: ['u1', 'u2', 'org1'],
+    discoveryPrefs: { schedule: ['weekends'] }
   },
   {
     id: 'u4',
@@ -74,6 +76,7 @@ export const mockUsers: User[] = [
     // Connections are mutual. Elena has asked Alex to connect (see the
     // seeded request cr3) instead of a one-sided edge.
     connections: ['u2'],
+    discoveryPrefs: { schedule: ['weekday_evenings', 'mornings'] }
   },
   {
     id: 'org1',

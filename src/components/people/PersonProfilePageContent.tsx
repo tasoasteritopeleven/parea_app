@@ -224,8 +224,8 @@ export default function PersonProfilePageContent() {
     const conv = ensureDirectConversation({ selfUserId: me.id, peerUserId: subject.id, peerName: subject.name, openWindow: true });
     if (!conv) {
       toast.message(t('Οι ιδιωτικές συνομιλίες είναι απενεργοποιημένες', 'Direct chats are disabled'), {
-        description: t('Ενεργοποίησέ τες στις ρυθμίσεις απορρήτου chat.', 'Enable them in chat privacy settings.'),
-        action: { label: t('Ρυθμίσεις chat', 'Chat settings'), onClick: () => navigate('/settings?section=chat') },
+        description: t('Ενεργοποίησέ τες στις ρυθμίσεις απορρήτου συνομιλιών.', 'Enable them in chat privacy settings.'),
+        action: { label: t('Ρυθμίσεις συνομιλιών', 'Chat settings'), onClick: () => navigate('/settings?section=chat') },
       });
       return;
     }
@@ -391,7 +391,7 @@ export default function PersonProfilePageContent() {
                 {/* Φ27 — selfie check badge (result only; no image is ever kept). */}
                 {subject.selfieVerified && (
                   <span className="inline-flex items-center gap-1 font-bold text-ink" title={t('Επαληθευμένο με selfie', 'Verified with a selfie')}>
-                    <ShieldCheck className="h-3 w-3" aria-hidden /> Selfie ✓
+                    <ShieldCheck className="h-3 w-3" aria-hidden /> {t('Σέλφι ✓', 'Selfie ✓')}
                   </span>
                 )}
               </div>
@@ -469,7 +469,7 @@ export default function PersonProfilePageContent() {
             {aboutVisible ? (
               <div className="space-y-2">
                 <h2 className={cn(APP_TYPO.sectionLabel, 'text-ink-muted')}>{t('Σχετικά', 'About')}</h2>
-                <p className="whitespace-pre-wrap text-sm font-medium text-ink">{subject.bio || t('Δεν έχει γράψει bio ακόμα.', 'No bio yet.')}</p>
+                <p className="whitespace-pre-wrap text-sm font-medium text-ink">{subject.bio || t('Δεν έχει γράψει περιγραφή ακόμα.', 'No bio yet.')}</p>
                 <div className="flex flex-wrap gap-2 text-xs font-bold text-ink">
                   {subject.city && <span className="rounded-full border border-border px-2.5 py-1">{formatLocationArea(subject.city, language)}</span>}
                   {subject.ageRange && <span className="rounded-full border border-border px-2.5 py-1">{subject.ageRange}</span>}
@@ -513,14 +513,12 @@ export default function PersonProfilePageContent() {
                 {t(`Nakamas (${theirConnections.length})`, `Nakamas (${theirConnections.length})`)}
               </h2>
               {theirConnections.length === 0 ? (
-                <div className="space-y-2">
-                  <p className="text-sm font-medium text-ink-muted">{t('Καμία σύνδεση ακόμα.', 'No connections yet.')}</p>
-                  {isSelf && (
-                    <Button size="sm" variant="ghost" onClick={() => navigate('/buddy-seek')}>
-                      {t('Βρες Nakamas', 'Find Nakamas')}
-                    </Button>
-                  )}
-                </div>
+                <EmptyState
+                  title={t('Καμία σύνδεση ακόμα.', 'No connections yet.')}
+                  actionLabel={isSelf ? t('Βρες Nakamas', 'Find Nakamas') : undefined}
+                  onAction={isSelf ? () => navigate('/buddy-seek') : undefined}
+                  className="border-none bg-transparent py-4"
+                />
               ) : (
                 <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {theirConnections.map((u) => (
@@ -547,17 +545,14 @@ export default function PersonProfilePageContent() {
               <h2 className={cn(APP_TYPO.sectionLabel, 'mb-3 text-ink-muted')}>{t('Εκδηλώσεις', 'Events')}</h2>
               {theirEvents.length === 0 ? (
                 <div className="space-y-2">
-                  <p className="text-sm font-medium text-ink-muted">{t('Καμία εκδήλωση ακόμα.', 'No events yet.')}</p>
-                  {isSelf && (
-                    <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant="ghost" onClick={() => navigate('/')}>
-                        {t('Εξερεύνηση', 'Explore')}
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={() => navigate('/buddy-seek')}>
-                        {t('Βρες Nakamas', 'Find Nakamas')}
-                      </Button>
-                    </div>
-                  )}
+                  <EmptyState
+                    title={t('Καμία εκδήλωση ακόμα.', 'No events yet.')}
+                    actionLabel={isSelf ? t('Εξερεύνηση', 'Explore') : undefined}
+                    onAction={isSelf ? () => navigate('/') : undefined}
+                    secondaryLabel={isSelf ? t('Βρες Nakamas', 'Find Nakamas') : undefined}
+                    onSecondary={isSelf ? () => navigate('/buddy-seek') : undefined}
+                    className="border-none bg-transparent py-4"
+                  />
                 </div>
               ) : (
                 <ul className="space-y-2">

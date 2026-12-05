@@ -16,7 +16,8 @@ function swAssetList(): Plugin {
       if (!fs.existsSync(dir)) return;
       const files = fs
         .readdirSync(dir)
-        .filter((f) => /\.(js|css)$/.test(f))
+        // The selfie check's face detector (bundle + WebAssembly runtime) loads on demand only — never on install.
+        .filter((f) => /\.(js|css)$/.test(f) && !/^vision_(wasm|bundle)/.test(f))
         .sort()
         .map((f) => `/assets/${f}`);
       fs.writeFileSync(path.resolve(__dirname, 'dist/sw-assets.json'), JSON.stringify(files));
@@ -50,14 +51,34 @@ function staticCspHeaders(env: Record<string, string>): Plugin {
   };
 }
 
+function disableViteClientWs(): Plugin {
+  return {
+    name: 'nakamas-disable-vite-client-ws',
+    apply: 'serve',
+    transform(code, id) {
+      if (id.includes('vite/dist/client/client.mjs')) {
+        return code.replace('transport.connect(createHMRHandler(handleMessage));', '/* HMR WS disabled in preview */');
+      }
+      return null;
+    },
+  };
+}
+
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
+  const disableHmr = process.env.DISABLE_HMR === 'true' || Boolean(process.env.APPLET_ID);
   const googleMapsKey =
     env.VITE_GOOGLE_MAPS_API_KEY ||
     env.VITE_GOOGLE_MAPS_PLATFORM_KEY ||
     '';
   return {
-    plugins: [react(), tailwindcss(), staticCspHeaders(env), swAssetList()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      ...(disableHmr ? [disableViteClientWs()] : []),
+      staticCspHeaders(env),
+      swAssetList(),
+    ],
     define: {
       // Security (Ε1): GEMINI_API_KEY is intentionally NOT defined here — it must
       // never be inlined into the client bundle. AI calls go through server.ts
@@ -71,10 +92,20 @@ export default defineConfig(({mode}) => {
         '@': path.resolve(__dirname, './src'),
       },
     },
+    // Pre-bundle the on-demand libraries, so opening the selfie check or the QR
+    // scanner in development does not trigger Vite's re-optimise page reload.
+    optimizeDeps: {
+      include: ['@mediapipe/tasks-vision', 'jsqr'],
+    },
     server: {
-      hmr: process.env.DISABLE_HMR !== 'true',
+      hmr: process.env.DISABLE_HMR !== 'true' && !process.env.APPLET_ID,
+      ...(process.env.DISABLE_HMR === 'true' || process.env.APPLET_ID ? { ws: false as const } : {}),
       // Cloudflare quick tunnels / preview hosts (not localhost).
       allowedHosts: true,
+      watch: {
+        // Saving tests must not full-reload the live Cloudflare preview.
+        ignored: ['**/*.test.ts', '**/*.test.tsx'],
+      },
     },
     build: {
       rollupOptions: {

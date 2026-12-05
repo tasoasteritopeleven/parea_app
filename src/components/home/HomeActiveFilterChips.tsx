@@ -119,7 +119,7 @@ export function HomeActiveFilterChips({
       safetyFilter === 'low'
         ? t('Δημόσιοι χώροι', 'Public spots')
         : safetyFilter === 'medium'
-          ? t('Οργανωμένοι hosts', 'Organized hosts')
+          ? t('Με οικοδεσπότη', 'With a host')
           : t('Επαληθευμένες ομάδες', 'Verified groups');
     chips.push({ key: 'safety', label: safetyLabel, onRemove: () => setSafetyFilter('All') });
   }

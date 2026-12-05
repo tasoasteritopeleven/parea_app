@@ -26,6 +26,41 @@ export function canOpenConversation(
     return { canRead: false, canSend: false, canReport: false, canPersist: false, reasonIfLocked: { el: 'Αποκλεισμένη συνομιλία', en: 'Blocked conversation' } };
   }
 
+  const liveGroup = conversation.groupId
+    ? ctx.groups.find((g) => g.id === conversation.groupId)
+    : undefined;
+  const inLiveGroup = Boolean(liveGroup?.members.includes(viewer.id));
+  const isParty =
+    conversation.participantUserIds.includes(viewer.id) || conversation.organizerUserId === viewer.id;
+  const waitingJoinRequest =
+    isParty &&
+    (conversation.status === 'locked' || conversation.status === 'pending') &&
+    (conversation.type === 'person_to_group' ||
+      conversation.type === 'group_to_person' ||
+      conversation.type === 'group_to_group');
+  const groupBacked =
+    conversation.type === 'event_group' ||
+    conversation.type === 'group_to_group' ||
+    conversation.type === 'person_to_group' ||
+    conversation.type === 'group_to_person';
+  if (
+    groupBacked &&
+    conversation.groupId &&
+    !inLiveGroup &&
+    conversation.organizerUserId !== viewer.id
+  ) {
+    const expiredHistoryWithoutGroup = conversation.status === 'expired' && !liveGroup;
+    if (!expiredHistoryWithoutGroup && !waitingJoinRequest) {
+      return {
+        canRead: false,
+        canSend: false,
+        canReport: false,
+        canPersist: false,
+        reasonIfLocked: { el: 'Δεν έχεις πρόσβαση', en: 'You do not have access' },
+      };
+    }
+  }
+
   if (conversation.status === 'frozen' || conversation.status === 'reported') {
     return {
       canRead: true,
@@ -103,6 +138,23 @@ export function canOpenConversation(
     canReport: true,
     canPersist: conversation.canPersist,
   };
+}
+
+/** Inbox may show a locked/pending request as status-only even when the transcript is not readable. */
+export function canListInboxConversation(
+  viewer: User | null,
+  conversation: Conversation,
+  ctx: Parameters<typeof canOpenConversation>[2],
+): boolean {
+  if (!viewer) return false;
+  const perm = canOpenConversation(viewer, conversation, ctx);
+  if (perm.canRead) return true;
+  if (ctx.blockedUserIds?.some((id) => conversation.participantUserIds.includes(id) && id !== viewer.id)) {
+    return false;
+  }
+  const isParty =
+    conversation.participantUserIds.includes(viewer.id) || conversation.organizerUserId === viewer.id;
+  return isParty && (conversation.status === 'locked' || conversation.status === 'pending');
 }
 
 export function useChatPermission(conversation: Conversation | null): ChatPermissions {

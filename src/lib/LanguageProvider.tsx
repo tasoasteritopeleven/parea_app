@@ -48,7 +48,7 @@ const translations: Record<string, Record<Language, string>> = {
   'home.filter.this_month': { el: 'Αυτόν τον Μήνα', en: 'This Month' },
   'home.filter.all_comfort': { el: 'Όλοι οι χώροι', en: 'All venues' },
   'home.filter.public': { el: 'Δημόσιοι χώροι', en: 'Public Spaces' },
-  'home.filter.organized': { el: 'Οργανωμένοι Hosts', en: 'Organized Hosts' },
+  'home.filter.organized': { el: 'Με οικοδεσπότη', en: 'With a host' },
   'home.filter.verified': { el: 'Επαληθευμένες ομάδες', en: 'Verified Groups' },
   'home.filter.any_distance': { el: 'Οποιαδήποτε απόσταση', en: 'Any Distance' },
   'home.filter.5km': { el: 'Εντός 5χλμ', en: 'Within 5km' },

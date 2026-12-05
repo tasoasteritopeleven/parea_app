@@ -41,6 +41,7 @@ export function withLiveSeedSchedule<T extends { id: string; date: string; time?
 ): T[] {
   const seeds = new Map(seedEvents.map((event) => [event.id, event]));
   return mergedEvents.map((event) => {
+    if ('scheduleOverride' in event && (event as { scheduleOverride?: boolean }).scheduleOverride) return event;
     const seed = seeds.get(event.id);
     if (!seed) return event;
     if (event.date === seed.date && event.time === seed.time) return event;
@@ -61,6 +62,7 @@ export function refreshLiveCatalogDates<T extends { id: string; date: string; ti
   now: Date = new Date(),
 ): T[] {
   return events.map((event) => {
+    if ('scheduleOverride' in event && (event as { scheduleOverride?: boolean }).scheduleOverride) return event;
     const authored = authoredById.get(event.id);
     if (!authored) return event;
     const date = liveCatalogDate(authored.date, event.id, now);
@@ -83,6 +85,7 @@ export function coerceAuthoredSeasonToLive<T extends { id: string; date: string 
   now: Date = new Date(),
 ): T[] {
   return events.map((event) => {
+    if ('scheduleOverride' in event && (event as { scheduleOverride?: boolean }).scheduleOverride) return event;
     const authored = event.date;
     if (authored < AUTHORED_SEASON_START || authored >= AUTHORED_SEASON_END) return event;
     const date = liveCatalogDate(authored, event.id, now);

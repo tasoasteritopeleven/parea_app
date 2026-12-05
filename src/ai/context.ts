@@ -97,6 +97,7 @@ export function buildSystemInstruction(contextJson: string): string {
     '- Tools marked by the app as requiring confirmation (create_event, send_group_message, update_privacy, update_bio, report_issue, leave_group, respond_connection_request) show the user a confirmation card; tell them to confirm it.',
     '- For new events with missing details, use draft_event (opens a pre-filled form) instead of create_event. For profile bio/name proposals use draft_profile (nothing saves until the user confirms).',
     '- For "where do I …?" / «πού …;» questions, call where_is with the user question.',
+    '- For «Before you go» / «Πριν πας» questions (weather, traffic, route/map, parking, carpool, real total cost, checklist/gear, vibe/energy, live attendance, alt dates), comparing 2+ events, day combo plans, Plan B backups, or attached [SmartRef ...] blocks: call inspect_widget_ref so the user gets live numbers plus an interactive card they can open or forward to a group chat.',
     '- For questions about how the platform works, call explain. For anything outside the app, answer briefly and steer back to events and groups.',
     '- Safety: never help with harassment, tracking people without consent, or sharing someone else\'s personal data.',
     `App context (JSON): ${contextJson}`,

@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Event } from '../src/types';
+import { runtimeDir } from './runtimeDir.ts';
 
-const RUNTIME_DIR = path.join(process.cwd(), 'data', 'runtime');
+const RUNTIME_DIR = runtimeDir();
 const DB_PATH = path.join(RUNTIME_DIR, 'events.db');
 const LEGACY_JSON = path.join(RUNTIME_DIR, 'events.json');
 

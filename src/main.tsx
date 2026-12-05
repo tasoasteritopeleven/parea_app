@@ -7,26 +7,45 @@ import { bootstrap } from './lib/bootstrap';
 import { registerServiceWorker } from './lib/serviceWorker';
 import { LanguageProvider } from './lib/LanguageProvider';
 import { MotionConfig } from 'motion/react';
+import { RootErrorFallback } from './components/common/RootErrorFallback';
+import { createLogger } from './lib/logger';
+import { markGoogleMapsAuthFailed } from './lib/maps';
+
+const bootLog = createLogger('boot');
 
 bootstrap();
 
-// Suppress unhandled Google Maps script errors in dev overlay
+function isGoogleMapsKeyError(text: string): boolean {
+  return (
+    text.includes('Google Maps') ||
+    text.includes('InvalidKeyMapError') ||
+    text.includes('ExpiredKeyMapError') ||
+    text.includes('RefererNotAllowedMapError') ||
+    text.includes('ApiNotActivatedMapError')
+  );
+}
+
+// Suppress unhandled Google Maps script errors and trigger graceful map fallback
 window.addEventListener('error', (e) => {
-  if (e.message && (e.message.includes('Google Maps') || e.message.includes('InvalidKeyMapError') || e.message === 'Script error.')) {
+  if (e.message && (isGoogleMapsKeyError(e.message) || e.message === 'Script error.')) {
     e.preventDefault();
-    console.warn('Suppressed global script error:', e.message);
+    if (isGoogleMapsKeyError(e.message)) markGoogleMapsAuthFailed();
+    bootLog.debug('Suppressed global script error', e.message);
   }
 });
 
 window.addEventListener('unhandledrejection', (e) => {
-  if (e.reason && e.reason.message && (e.reason.message.includes('Google Maps') || e.reason.message.includes('InvalidKeyMapError'))) {
+  const msg = e.reason?.message ? String(e.reason.message) : '';
+  if (msg && isGoogleMapsKeyError(msg)) {
     e.preventDefault();
-    console.warn('Suppressed global rejection:', e.reason.message);
+    markGoogleMapsAuthFailed();
+    bootLog.debug('Suppressed global rejection', msg);
   }
 });
 
 (window as Window & { gm_authFailure?: () => void }).gm_authFailure = () => {
-  console.warn('Google Maps Authentication Failed. API Key may be invalid or restricted.');
+  markGoogleMapsAuthFailed();
+  bootLog.debug('Google Maps authentication failed; falling back to OpenStreetMap.');
 };
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; error: unknown }> {
@@ -39,12 +58,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
   }
   render() {
     if (this.state.hasError) {
-      return (
-        <div className="flex flex-col items-center justify-center min-h-screen p-5 text-center">
-          <h1 className="text-sm md:text-base font-bold text-red-600 mb-2">Κάτι πήγε στραβά</h1>
-          <pre className="text-xs text-gray-500 max-w-lg overflow-auto">{String(this.state.error ?? '')}</pre>
-        </div>
-      );
+      return <RootErrorFallback error={this.state.error} />;
     }
     return this.props.children;
   }

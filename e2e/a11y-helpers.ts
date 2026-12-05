@@ -27,6 +27,10 @@ export const A11Y_ROUTES = [
   { path: '/trust', needsAuth: true, name: 'trust' },
   { path: '/verification', needsAuth: true, name: 'verification' },
   { path: '/i/inv-nn1', needsAuth: false, name: 'invite' },
+  // Φ29 — the reply link and the venue's page, as anyone opening a cut link sees them.
+  { path: '/i/inv-nn1/r#a=cut', needsAuth: false, name: 'invite-reply' },
+  { path: '/venue/hold_000000000000000000000000#k=cut', needsAuth: false, name: 'venue-hold' },
+  { path: '/night/g2', needsAuth: true, name: 'our-night-tickets' },
   { path: '/embed/organizer/platform', needsAuth: false, name: 'organizer-embed' },
 ] as const;
 
@@ -111,6 +115,15 @@ export async function expectNoSeriousAxeViolations(
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page
     .waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), undefined, { timeout: 3000 })
+    .catch(() => undefined);
+  // Motion components that fade in from JS (not WAAPI) start at inline `opacity: 0`
+  // and may not have begun yet; wait until they have, so axe sees the real colours.
+  await page
+    .waitForFunction(
+      () => ![...document.querySelectorAll<HTMLElement>('#main-content [style*="opacity: 0"]')].some((el) => el.style.opacity === '0'),
+      undefined,
+      { timeout: 3000 },
+    )
     .catch(() => undefined);
   let builder = new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])

@@ -34,7 +34,6 @@ import {
 } from './BuddySeekChrome';
 import { formatLocationArea } from '../../lib/eventDisplay';
 import { formatPlanWhen } from '../../lib/dateLocale';
-import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
 import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 import { countNoun } from '../../lib/plural';
 
@@ -296,11 +295,6 @@ export default function BuddySeekPageContent() {
           onChange={setFilter}
         />
         </div>
-        <DiscoverCardImagePicker
-          depth={cardImage.depth}
-          options={cardImage.options}
-          onChange={cardImage.setDepth}
-        />
       </div>
 
       <ResourceStateGate
@@ -435,8 +429,8 @@ export default function BuddySeekPageContent() {
             sendJoin(preview.intent.id);
             toast.success(t('Αίτημα εστάλη', 'Request sent'), {
               action: {
-                label: t('Inbox', 'Inbox'),
-                onClick: () => navigate('/inbox'),
+                label: t('Συνομιλίες', 'Chats'),
+                onClick: () => navigate('/chats'),
               },
             });
           }}

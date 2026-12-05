@@ -41,6 +41,8 @@ import { TabBar } from "../common/TabBar";
 import { cn } from "../../lib/utils";
 import { useLanguage } from "../../lib/i18n";
 import { PROFILE_TYPO } from "../../lib/typographyTokens";
+import { attendedEvents } from "../../lib/attendedEvents";
+import { useEventsResource } from "../../hooks/useEventsQuery";
 import { canonicalInterest, interestLabel, sameInterest } from "../../lib/interests";
 import { useProfileContrast } from "../../hooks/usePageContrast";
 import { ProfileCompletionMeter } from "./ProfileCompletionMeter";
@@ -69,7 +71,8 @@ export default function ProfilePageContent() {
   const updateUser = useStore((state) => state.updateUser);
   const logout = useStore((state) => state.logout);
   const users = useStore((state) => state.users);
-  const feedbackSubmitted = useStore((state) => state.feedbackSubmitted);
+  const groups = useStore((state) => state.groups);
+  const { events: catalogEvents } = useEventsResource();
   const userSettings = useStore((state) => state.userSettings);
   const updatePrivacySettings = useStore((state) => state.updatePrivacySettings);
 
@@ -178,7 +181,8 @@ export default function ProfilePageContent() {
   // Computed
   const connectionCount = (currentUser.connections || []).length;
   const connectedUsers = users.filter((u) => (currentUser.connections || []).includes(u.id));
-  const attendedEventsCount = Object.keys(feedbackSubmitted).length;
+  // Events you went to, rated or not: the same list as History.
+  const attendedEventsCount = attendedEvents(catalogEvents, groups, currentUser.id).length;
   const tierLabel = t(tierLabelEl(currentUser.trustTier as TrustTier), tierLabelEn(currentUser.trustTier as TrustTier));
 
   const heading = a.isDark ? "text-white" : "text-ink";
@@ -278,7 +282,7 @@ export default function ProfilePageContent() {
                   <div className="space-y-2">
                     <textarea value={tempBio} onChange={(e) => setTempBio(e.target.value)} className={cn("w-full rounded-2xl p-3 focus:ring-2 outline-none resize-none", PROFILE_TYPO.identityBio, inputBg, a.ring)} rows={3} />
                     <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => { setBio(tempBio); setIsEditingBio(false); updateUser(currentUser.id, { bio: tempBio }); toast.success(t('Το bio αποθηκεύτηκε', 'Bio saved')); }}>{t("Αποθήκευση", "Save")}</Button>
+                      <Button size="sm" variant="outline" onClick={() => { setBio(tempBio); setIsEditingBio(false); updateUser(currentUser.id, { bio: tempBio }); toast.success(t('Η περιγραφή αποθηκεύτηκε', 'Bio saved')); }}>{t("Αποθήκευση", "Save")}</Button>
                       <Button size="sm" variant="outline" onClick={() => { setTempBio(bio); setIsEditingBio(false); }}>{t("Ακύρωση", "Cancel")}</Button>
                     </div>
                   </div>
@@ -289,7 +293,7 @@ export default function ProfilePageContent() {
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button variant="outline" size="sm" onClick={() => setIsEditingBio(true)} className="flex items-center gap-1.5">
-                <Edit2 className="w-3 h-3" aria-hidden /> {t("Επεξεργασία bio", "Edit bio")}
+                <Edit2 className="w-3 h-3" aria-hidden /> {t("Επεξεργασία περιγραφής", "Edit bio")}
               </Button>
               {currentUser.isOrganizer ? (
                 <>

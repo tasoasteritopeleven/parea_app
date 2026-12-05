@@ -37,7 +37,7 @@ export default function WalletPageContent() {
   const transactions = [
     { id: '1', type: 'Payout', amount: 120.00, status: t('Ολοκληρώθηκε', 'Completed'), date: formatPlanWhenDay('2024-10-12', language), monthKey: 'Oct', desc: t('Μεταφορά στην τράπεζα 4092 (demo)', 'Transfer to Bank ****4092 (demo)') },
     { id: '2', type: 'Earnings', amount: 45.00, status: t('Διαθέσιμο', 'Available'), date: formatPlanWhenDay('2024-10-10', language), monthKey: 'Oct', desc: t('Πωλήσεις: Yoga στο Πάρκο', 'Ticket sales: Yoga in the Park') },
-    { id: '3', type: 'Earnings', amount: 25.00, status: t('Σε Επεξεργασία', 'Processing'), date: formatPlanWhenDay('2024-10-14', language), monthKey: 'Oct', desc: t('Πωλήσεις: Comedy Night', 'Ticket sales: Comedy Night') },
+    { id: '3', type: 'Earnings', amount: 25.00, status: t('Σε επεξεργασία', 'Processing'), date: formatPlanWhenDay('2024-10-14', language), monthKey: 'Oct', desc: t('Πωλήσεις: Comedy Night', 'Ticket sales: Comedy Night') },
   ];
 
   const filteredTx = txFilter === 'all'
@@ -48,6 +48,12 @@ export default function WalletPageContent() {
     <div className="max-w-full mx-auto space-y-4 animate-in slide-in-from-bottom-4 duration-500 fade-in">
       <div>
         <h1 className={cn(WALLET_TYPO.pageTitle, a.head)}>{t('Πορτοφόλι & έσοδα', 'Wallet & Earnings')}</h1>
+        <p className={cn(WALLET_TYPO.statusNote, 'mt-1', a.muted)}>
+          {t(
+            `${formatWalletEur(WALLET_DEMO.availableEur, 'el')} διαθέσιμα · ${transactions.length} κινήσεις`,
+            `${formatWalletEur(WALLET_DEMO.availableEur, 'en')} available · ${transactions.length} transactions`,
+          )}
+        </p>
         {stripeReady && (
           <p className={cn(WALLET_TYPO.statusNote, 'mt-2', a.muted)}>
             {t('Οι αναλήψεις γίνονται μέσω Stripe.', 'Withdrawals go through Stripe.')}

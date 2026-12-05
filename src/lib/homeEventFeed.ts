@@ -12,6 +12,8 @@ import {
   type HomeSortParam,
 } from './homeFeedConstants';
 import { isEventPast } from './eventDisplay';
+import type { Language } from './i18n';
+import { matchesHomeSearchQuery } from './homeSearchMatch';
 import { eventHasTag } from './eventTags';
 import {
   eventMatchesSchedule,
@@ -34,6 +36,7 @@ export interface HomeEventFilterInput {
   isSeekingHost: (event: Event) => boolean;
   getDistance: (eventId: string, lat?: number, lng?: number) => number | null;
   schedule?: HomeScheduleFilter;
+  language?: Language;
 }
 
 export function filterHomeEvents(input: HomeEventFilterInput): Event[] {
@@ -51,16 +54,11 @@ export function filterHomeEvents(input: HomeEventFilterInput): Event[] {
     isSeekingHost,
     getDistance,
     schedule,
+    language = 'el',
   } = input;
 
   return events.filter((e) => {
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      const inTitle = e.title.toLowerCase().includes(q);
-      const inDesc = e.description?.toLowerCase().includes(q) ?? false;
-      const inTags = (e.tags ?? []).some((tag) => tag.toLowerCase().includes(q));
-      if (!inTitle && !inDesc && !inTags) return false;
-    }
+    if (searchQuery && !matchesHomeSearchQuery(e, searchQuery, language)) return false;
 
     // Για Σένα is a boost in sortHomeEvents, not a wall that hides the rest.
 

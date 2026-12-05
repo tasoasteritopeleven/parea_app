@@ -48,7 +48,7 @@ export function GroupChatLocationModal({
     onClose();
     let msg = t('ξεκίνησε να κοινοποιεί τοποθεσία', 'started sharing location');
     if (locationConfig.precision === 'approximate') {
-      msg = t('κοινοποιεί το ETA/απόσταση', 'is sharing their ETA/distance');
+      msg = t('κοινοποιεί πόσο απέχει και πότε φτάνει', 'is sharing their distance and arrival time');
     }
     if (locationConfig.shareWith === 'organizer') {
       msg += t(' (Μόνο στον διοργανωτή)', ' (Organizer only)');
@@ -127,7 +127,7 @@ export function GroupChatLocationModal({
                 </span>
                 <span className="text-xs text-ink-muted mt-1 leading-relaxed">
                   {precision === 'approximate'
-                    ? t('Μόνο απόσταση & ETA, όχι live τοποθεσία', 'Distance & ETA only, no map pin')
+                    ? t('Μόνο απόσταση και ώρα άφιξης, όχι ζωντανή τοποθεσία', 'Distance and arrival time only, no map pin')
                     : t('Ακριβής θέση στον χάρτη (προσωρινά)', 'Exact map pin (temporary)')}
                 </span>
               </button>

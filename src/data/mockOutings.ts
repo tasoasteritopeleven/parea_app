@@ -7,7 +7,7 @@ import type { Event, Group, User } from '../types';
 import type { PlanInvite, SeeAgainPick, Strike, VibeProfile } from '../types/outings';
 import { groupCodeFor } from '../lib/outings';
 import { MINI_OUTING_COVERS } from '../lib/eventCover';
-import { MINI_OUTING_FIXTURE_OFFSETS, dayFromNow } from '../lib/miniOutings';
+import { MINI_OUTING_FIXTURE_OFFSETS, NAKAMAS_NIGHT_FIXTURE_OFFSETS, dayFromNow } from '../lib/miniOutings';
 
 const NIGHT_IMG = 'https://images.unsplash.com/photo-1514933651103-005eec06c04b?w=800&h=600&fit=crop';
 
@@ -18,8 +18,8 @@ export const mockOutingEvents: Event[] = [
     category: 'Social',
     description:
       'Μικρά τραπέζια των 4–6 σε μπαρ-συνεργάτη στου Ψυρρή. Τρεις γύροι ερωτήσεων που σπάνε τον πάγο, χωρίς μικρόφωνο και χωρίς σκηνή. Ήρθες μόνος/η; Ακριβώς γι’ αυτό υπάρχει.',
-    date: '2026-11-27',
-    time: '20:30',
+    date: dayFromNow(NAKAMAS_NIGHT_FIXTURE_OFFSETS.nn1.days),
+    time: NAKAMAS_NIGHT_FIXTURE_OFFSETS.nn1.time,
     duration: '2h 30m',
     locationArea: 'Psyrri, Athens',
     exactLocation: 'Μπαρ Ψυρρή, Aisopou 8 (πάνω όροφος)',
@@ -43,8 +43,8 @@ export const mockOutingEvents: Event[] = [
     category: 'Workshops',
     description:
       'Ήρεμη βραδιά με καβαλέτα και ελληνικές ποικιλίες κρασιού στο Κουκάκι. Υλικά και ένα ποτήρι κρασί περιλαμβάνονται. Υπάρχουν τραπέζια μεικτά και τραπέζια για γυναίκες & μη δυαδικά άτομα.',
-    date: '2026-12-04',
-    time: '19:30',
+    date: dayFromNow(NAKAMAS_NIGHT_FIXTURE_OFFSETS.nn2.days),
+    time: NAKAMAS_NIGHT_FIXTURE_OFFSETS.nn2.time,
     duration: '2h',
     locationArea: 'Koukaki, Athens',
     exactLocation: 'Αυλή Κουκάκι, Drakou 6',
@@ -68,8 +68,8 @@ export const mockOutingEvents: Event[] = [
     category: 'Board games',
     description:
       'Ομάδες των 3–5 γύρω από ένα επιτραπέζιο που εξηγεί ένας «δάσκαλος παιχνιδιού». Δεν χρειάζεται να ξέρεις κανέναν κανόνα.',
-    date: '2026-12-12',
-    time: '18:00',
+    date: dayFromNow(NAKAMAS_NIGHT_FIXTURE_OFFSETS.nn3.days),
+    time: NAKAMAS_NIGHT_FIXTURE_OFFSETS.nn3.time,
     duration: '3h',
     locationArea: 'Exarchia, Athens',
     exactLocation: 'Κουρνιαχτός, Themistokleous 40',

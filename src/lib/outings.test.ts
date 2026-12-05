@@ -123,6 +123,13 @@ describe('join gate', () => {
 });
 
 describe('seat hand-over', () => {
+  it('drops the leaver’s date vote', () => {
+    const g = group({ members: ['u1', 'u2'], targetSize: 3, dateAcceptedBy: ['u1', 'u2'], hostId: 'u1' });
+    const out = handOverSeat(g, 'u1', { users, strikes: [], blockedUserIds: [], price: 0 });
+    expect(out.group.dateAcceptedBy).toEqual(['u2']);
+    expect(out.group.members).toEqual(['u2']);
+  });
+
   it('passes the seat to the first eligible person, at face value', () => {
     const g = group({ members: ['u1', 'u2', 'u4'], targetSize: 3, waitlist: ['u3'], genderMode: 'mixed', hostId: 'u1' });
     const out = handOverSeat(g, 'u1', { users, strikes: [], blockedUserIds: [], price: 12 });

@@ -1,3 +1,6 @@
+let googleMapsAuthFailed = false;
+const authFailureListeners = new Set<() => void>();
+
 /** Unified Google Maps API key — supports both env var names from .env.example and legacy code. */
 export function getGoogleMapsApiKey(): string {
   const env = import.meta.env;
@@ -9,5 +12,23 @@ export function getGoogleMapsApiKey(): string {
 }
 
 export function isGoogleMapsConfigured(): boolean {
-  return getGoogleMapsApiKey().length > 10;
+  return getGoogleMapsApiKey().length > 10 && !googleMapsAuthFailed;
 }
+
+export function hasGoogleMapsAuthFailed(): boolean {
+  return googleMapsAuthFailed;
+}
+
+export function markGoogleMapsAuthFailed(): void {
+  if (googleMapsAuthFailed) return;
+  googleMapsAuthFailed = true;
+  authFailureListeners.forEach((fn) => fn());
+}
+
+export function subscribeGoogleMapsAuthFailure(listener: () => void): () => void {
+  authFailureListeners.add(listener);
+  return () => {
+    authFailureListeners.delete(listener);
+  };
+}
+

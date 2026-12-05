@@ -8,6 +8,7 @@ import type {
   ChatMediaAttachment,
   ChatPoll,
   ChatReplyRef,
+  ChatSmartRef,
   ChatStoryRef,
   MessageType,
 } from '../types/chat';
@@ -27,6 +28,7 @@ export interface GroupChatMessage {
   media?: ChatMediaAttachment;
   poll?: ChatPoll;
   storyRef?: ChatStoryRef;
+  smartRefs?: ChatSmartRef[];
   editedAt?: string;
   pinned?: boolean;
   readBy?: string[];
@@ -75,7 +77,7 @@ export function useGroupChatMessages(
       : undefined,
   );
   const storeMessages = useChatStore((s) => s.messages);
-  const sendMessage = useChatStore((s) => s.sendMessage);
+  const sendRichMessage = useChatStore((s) => s.sendRichMessage);
   const receiveMessage = useChatStore((s) => s.receiveMessage);
 
   const resolveName = useCallback(
@@ -120,33 +122,57 @@ export function useGroupChatMessages(
         for (const msg of resolved) {
           if (existingIds.has(msg.id)) continue;
           const adapted = toChatMessage(msg, conversation.id);
-          if (adapted.senderType === 'system' || adapted.type !== 'text') {
+          if (adapted.senderType === 'system') {
             receiveMessage(conversation.id, adapted.body, adapted.senderId, adapted.type);
           } else {
-            sendMessage(conversation.id, adapted.body, adapted.senderId);
+            sendRichMessage({
+              conversationId: conversation.id,
+              senderId: adapted.senderId,
+              body: adapted.body,
+              type: adapted.type,
+              replyTo: adapted.replyTo,
+              mentions: adapted.mentions,
+              tags: adapted.tags,
+              media: adapted.media,
+              poll: adapted.poll,
+              storyRef: adapted.storyRef,
+              smartRefs: adapted.smartRefs,
+            });
           }
         }
         return;
       }
       setLocalMessages(next);
     },
-    [conversation, unifiedFromStore, storeMessages, sendMessage, receiveMessage],
+    [conversation, unifiedFromStore, storeMessages, sendRichMessage, receiveMessage],
   );
 
   const appendMessage = useCallback(
     (msg: GroupChatMessage) => {
       if (conversation) {
         const adapted = toChatMessage(msg, conversation.id);
-        if (adapted.senderType === 'system' || adapted.type !== 'text') {
+        if (adapted.senderType === 'system') {
           receiveMessage(conversation.id, adapted.body, adapted.senderId, adapted.type);
         } else {
-          sendMessage(conversation.id, adapted.body, adapted.senderId);
+          sendRichMessage({
+            conversationId: conversation.id,
+            senderId: adapted.senderId,
+            body: adapted.body,
+            type: adapted.type,
+            replyTo: adapted.replyTo,
+            mentions: adapted.mentions,
+            tags: adapted.tags,
+            media: adapted.media,
+            poll: adapted.poll,
+            storyRef: adapted.storyRef,
+            smartRefs: adapted.smartRefs,
+          });
         }
         return;
       }
       setLocalMessages((prev) => [...prev, msg]);
     },
-    [conversation, sendMessage, receiveMessage],
+    [conversation, sendRichMessage, receiveMessage],
   );
 
   return { messages, setMessages, appendMessage, conversationId: conversation?.id ?? null };

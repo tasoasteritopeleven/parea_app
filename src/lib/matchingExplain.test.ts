@@ -39,7 +39,8 @@ const event: Event = {
 describe('explainEventMatch', () => {
   it('returns score and shared strengths for overlapping tags', () => {
     const result = explainEventMatch(user, event, 'en');
-    expect(result.score).toBeGreaterThan(50);
+    // Theatre is shared, Culture is not: one of two.
+    expect(result.score).toBe(50);
     expect(result.sharedStrengths.length).toBeGreaterThan(0);
   });
 });

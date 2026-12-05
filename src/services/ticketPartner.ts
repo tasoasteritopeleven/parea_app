@@ -1,8 +1,10 @@
 /**
  * Group tickets through a ticketing partner (Φ27, more.com-style). The social
  * side (who is in the group, who has paid) stays in Nakamas; the ticket is the
- * partner's. Only the demo provider is connected today — the others are
- * listed honestly as not connected.
+ * partner's. Φ29: with the app's server the host asks the venue itself
+ * through a confirmation link (server/ticketHolds.ts, provider 'venue') — no
+ * partnership needed. Without a server the demo provider below holds seats.
+ * Ticketing platforms are listed honestly as not connected.
  */
 import type { TicketReservation } from '../types/outings';
 

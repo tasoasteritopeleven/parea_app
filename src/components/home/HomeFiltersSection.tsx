@@ -206,7 +206,7 @@ export function HomeFiltersSection({
             options={[
               { value: 'All', label: t('home.filter.all_comfort', 'Όλοι οι χώροι') },
               { value: 'low', label: t('home.filter.public', 'Δημόσιοι Χώροι') },
-              { value: 'medium', label: t('home.filter.organized', 'Οργανωμένοι Hosts') },
+              { value: 'medium', label: t('home.filter.organized', 'Με οικοδεσπότη') },
               { value: 'high_trust', label: t('home.filter.verified', 'Επαληθευμένες Ομάδες') },
             ]}
           />

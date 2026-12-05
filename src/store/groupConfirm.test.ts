@@ -63,6 +63,58 @@ describe('group confirmation', () => {
     expect(ready?.messageGr).toMatch(/κωδικός ομάδας/);
   });
 
+  it('lets a returning member accept the date again after they left', () => {
+    const s = useStore.getState();
+    const me = s.currentUser!;
+    const others = s.users.filter((u) => u.id !== me.id).slice(0, 2);
+    const eventId = 'e_date_rejoin';
+    const groupId = 'g_date_rejoin';
+    const event = { ...s.events[0], id: eventId, status: 'active' as const, scheduleOverride: true };
+    useStore.setState({
+      events: [...s.events, event],
+      groups: [
+        ...s.groups,
+        {
+          id: groupId,
+          eventId,
+          members: [me.id, others[0].id],
+          pendingMembers: [],
+          targetSize: 3,
+          status: 'pending',
+          dateAcceptedBy: [],
+          discountUnlocked: false,
+        } as never,
+      ],
+    });
+    useStore.getState().acceptRescheduledDate(groupId);
+    useStore.setState({ currentUser: others[0] });
+    useStore.getState().acceptRescheduledDate(groupId);
+    expect(useStore.getState().groups.find((g) => g.id === groupId)?.dateAcceptedBy).toEqual(
+      expect.arrayContaining([me.id, others[0].id]),
+    );
+
+    useStore.setState({ currentUser: me });
+    useStore.getState().leaveGroup(groupId);
+    const afterLeave = useStore.getState().groups.find((g) => g.id === groupId)!;
+    expect(afterLeave.members).not.toContain(me.id);
+    expect(afterLeave.dateAcceptedBy).not.toContain(me.id);
+    expect(afterLeave.status).toBe('pending');
+
+    useStore.setState({ currentUser: others[1] });
+    useStore.getState().joinGroup(groupId);
+    useStore.getState().acceptRescheduledDate(groupId);
+
+    useStore.setState({ currentUser: me });
+    useStore.getState().joinGroup(groupId);
+    const afterRejoin = useStore.getState().groups.find((g) => g.id === groupId)!;
+    expect(afterRejoin.members).toEqual(expect.arrayContaining([me.id, others[0].id, others[1].id]));
+    expect(afterRejoin.dateAcceptedBy).not.toContain(me.id);
+    expect(afterRejoin.status).toBe('pending');
+
+    useStore.getState().acceptRescheduledDate(groupId);
+    expect(useStore.getState().groups.find((g) => g.id === groupId)?.status).toBe('confirmed');
+  });
+
   it('never revives a cancelled group', () => {
     const { groupId, others } = seedGroup(false);
     useStore.setState({ groups: useStore.getState().groups.map((g) => (g.id === groupId ? { ...g, status: 'cancelled' as const } : g)) });

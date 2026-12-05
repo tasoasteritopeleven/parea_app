@@ -6,7 +6,6 @@ import { APP_TYPO } from '../../lib/typographyTokens';
 import { cn } from '../../lib/utils';
 import { PAGE_FILL } from '../layout/PageShell';
 import { EventCard } from '../events/EventCard';
-import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
 import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 import { EmptyState } from '../common/EmptyState';
 import { EventCardSkeleton } from '../common/Skeleton';
@@ -231,7 +230,6 @@ export default function TagsPageContent() {
           />
         ) : (
           <>
-            <DiscoverCardImagePicker depth={cardImage.depth} options={cardImage.options} onChange={cardImage.setDepth} />
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
               {taggedEvents.map((event) => (
                 <EventCard key={event.id} event={event} imageDepth={cardImage.depth} />

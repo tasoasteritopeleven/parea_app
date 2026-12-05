@@ -44,19 +44,19 @@ describe('SOTA rich chat store & parser', () => {
       senderId: 'u1',
       body: 'Πρώτο μήνυμα #καφές',
       tags: ['καφές'],
-    });
+    }).id;
     const id2 = s.sendRichMessage({
       conversationId: 'conv_test',
       senderId: 'u2',
       body: 'Απάντηση 1',
       replyTo: { id: id1, senderId: 'u1', senderName: 'Alex', body: 'Πρώτο μήνυμα #καφές' },
-    });
+    }).id;
     const id3 = s.sendRichMessage({
       conversationId: 'conv_test',
       senderId: 'u1',
       body: 'Απάντηση σε απάντηση!',
       replyTo: { id: id2, senderId: 'u2', senderName: 'Maria', body: 'Απάντηση 1' },
-    });
+    }).id;
 
     useChatStore.getState().toggleReaction(id3, '❤️', 'u2');
     useChatStore.getState().toggleReaction(id3, '❤️', 'u1');
@@ -95,7 +95,7 @@ describe('SOTA rich chat store & parser', () => {
           { id: 'b', label: 'Θησείο', voterIds: [] },
         ],
       },
-    });
+    }).id;
     expect(useChatStore.getState().drafts.conv_test).toBeUndefined();
 
     useChatStore.getState().votePoll(pollMsgId, 'a', 'u2');
@@ -117,5 +117,45 @@ describe('SOTA rich chat store & parser', () => {
     const story = useChatStore.getState().stories.find((x) => x.id === stId)!;
     expect(story.reactions['🔥']).toEqual(['u2']);
     expect(useChatStore.getState().seenStoryIds).toContain(stId);
+  });
+
+  it('refuses sendRichMessage on frozen conversations', () => {
+    useChatStore.setState({
+      conversations: [
+        {
+          id: 'conv_frozen',
+          type: 'event_group',
+          title: 'Frozen Group',
+          participantUserIds: ['u1', 'u2'],
+          status: 'frozen',
+          isEphemeral: true,
+          canPersist: true,
+          unreadCount: 0,
+          lastMessageAt: new Date().toISOString(),
+          lastMessagePreview: { el: '', en: '' },
+        },
+      ],
+      messages: [],
+    });
+    const sent = useChatStore.getState().sendRichMessage({
+      conversationId: 'conv_frozen',
+      senderId: 'u1',
+      body: 'Νέα ημερομηνία;',
+      type: 'poll',
+      poll: {
+        id: 'p-frozen',
+        question: 'Νέα ημερομηνία;',
+        options: [{ id: 'a', label: 'Κυρ 7 Δεκ · 19:00', voterIds: [] }],
+      },
+    });
+    expect(sent).toEqual({
+      ok: false,
+      id: '',
+      reason: { el: 'Παγωμένη από συντονισμό', en: 'Frozen by moderation' },
+    });
+    expect(useChatStore.getState().messages).toHaveLength(0);
+    const viaSendMessage = useChatStore.getState().sendMessage('conv_frozen', 'γεια', 'u1');
+    expect(viaSendMessage.ok).toBe(false);
+    expect(useChatStore.getState().messages).toHaveLength(0);
   });
 });

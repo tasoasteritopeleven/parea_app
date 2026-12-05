@@ -18,6 +18,17 @@ export const MINI_OUTING_FIXTURE_OFFSETS: Record<string, { days: number; time: s
   mo4: { days: 1, time: '17:00' },
 };
 
+/**
+ * «Nakamas Nights» keep their place relative to today too. With fixed dates
+ * (27 Nov, 4 Dec, 12 Dec) the first night had already passed by December and
+ * the demo, and its tests, kept treating it as due for feedback.
+ */
+export const NAKAMAS_NIGHT_FIXTURE_OFFSETS: Record<string, { days: number; time: string }> = {
+  nn1: { days: 7, time: '20:30' },
+  nn2: { days: 14, time: '19:30' },
+  nn3: { days: 22, time: '18:00' },
+};
+
 export type MiniOutingWhen = 'soon' | 'today' | 'week';
 export type MiniOutingRadiusKm = 5 | 10 | 50;
 
@@ -117,18 +128,39 @@ export function dayFromNow(days: number, now: Date = new Date()): string {
   return `${y}-${m}-${day}`;
 }
 
+export function isRollingDemoFixtureId(eventId: string): boolean {
+  return Boolean(MINI_OUTING_FIXTURE_OFFSETS[eventId] || NAKAMAS_NIGHT_FIXTURE_OFFSETS[eventId]);
+}
+
 export function withFreshMiniOutingDates<T extends { id: string; date: string; time?: string }>(
   events: T[],
   now: Date = new Date(),
   lockedEventIds: ReadonlySet<string> = new Set(),
 ): T[] {
   return events.map((event) => {
+    if ('scheduleOverride' in event && (event as { scheduleOverride?: boolean }).scheduleOverride) return event;
     if (lockedEventIds.has(event.id)) return event;
-    const spec = MINI_OUTING_FIXTURE_OFFSETS[event.id];
+    const spec = MINI_OUTING_FIXTURE_OFFSETS[event.id] ?? NAKAMAS_NIGHT_FIXTURE_OFFSETS[event.id];
     if (!spec) return event;
     const date = dayFromNow(spec.days, now);
     if (event.date === date && event.time === spec.time) return event;
     return { ...event, date, time: spec.time };
+  });
+}
+
+/** Keep the date someone booked even if catalog/season helpers already rewrote it. */
+export function preserveLockedFixtureDates<T extends { id: string; date: string; time?: string }>(
+  events: T[],
+  prior: T[],
+  lockedEventIds: ReadonlySet<string>,
+): T[] {
+  if (lockedEventIds.size === 0) return events;
+  const priorById = new Map(prior.map((event) => [event.id, event]));
+  return events.map((event) => {
+    if (!lockedEventIds.has(event.id)) return event;
+    if ('scheduleOverride' in event && (event as { scheduleOverride?: boolean }).scheduleOverride) return event;
+    const saved = priorById.get(event.id);
+    return saved ? { ...event, date: saved.date, time: saved.time } : event;
   });
 }
 
@@ -139,12 +171,9 @@ export function lockedMiniOutingFixtureIds<
   const seedById = new Map(seedGroups.map((group) => [group.id, group]));
   const locked = new Set<string>();
   for (const group of groups) {
-    if (!MINI_OUTING_FIXTURE_OFFSETS[group.eventId]) continue;
+    if (!isRollingDemoFixtureId(group.eventId)) continue;
     const seed = seedById.get(group.id);
-    const extraMember =
-      !seed ||
-      group.members.length !== seed.members.length ||
-      group.members.some((id) => !seed.members.includes(id));
+    const extraMember = !seed || group.members.some((id) => !seed.members.includes(id));
     const waitlisted = (group.waitlist?.length ?? 0) > (seed?.waitlist?.length ?? 0);
     const pending = (group.pendingMembers?.length ?? 0) > (seed?.pendingMembers?.length ?? 0);
     if (extraMember || waitlisted || pending) locked.add(group.eventId);

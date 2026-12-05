@@ -1,27 +1,21 @@
-import { useMemo, useRef } from 'react';
+import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { X, Users, User, Megaphone, LifeBuoy, GitMerge, Lock, MessageCircle } from 'lucide-react';
+import { X, MessageCircle } from 'lucide-react';
 import { useLanguage } from '../../lib/i18n';
 import { EmptyState } from '../common/EmptyState';
 import { ChatStoriesStrip } from './ChatStoriesStrip';
 import { useChatStore } from '../../store/chatStore';
 import { useFittedOpenConversation } from '../../hooks/useFittedOpenConversation';
 import { useStore } from '../../store';
-import { canOpenConversation } from '../../lib/chatPermissions';
-import type { Conversation, ConversationType } from '../../types/chat';
+import { canListInboxConversation, canOpenConversation } from '../../lib/chatPermissions';
+import type { Conversation } from '../../types/chat';
 import { cn } from '../../lib/utils';
 import { CHAT_TYPO } from '../../lib/typographyTokens';
 import { useSwipeDownDismiss } from '../../hooks/useSwipeDownDismiss';
+import { useInboxConversations } from '../../hooks/useInboxConversations';
+import { CONVERSATION_TYPE_ICON } from './conversationTypeIcon';
 
-const TYPE_ICON: Record<ConversationType, typeof Users> = {
-  event_group: Users,
-  direct: User,
-  person_to_group: Lock,
-  group_to_person: User,
-  group_to_group: GitMerge,
-  organizer_announcement: Megaphone,
-  support: LifeBuoy,
-};
+const TYPE_ICON = CONVERSATION_TYPE_ICON;
 
 function sectionFor(c: Conversation): 'active' | 'pending' | 'groups' | 'connections' | 'organizer' | 'support' {
   if (c.type === 'support') return 'support';
@@ -38,11 +32,8 @@ export function ChatInboxPanel({ onClose }: { onClose: () => void }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const dismissRef = useRef<HTMLDivElement>(null);
   useSwipeDownDismiss(dismissRef, panelRef, onClose);
-  const allConversations = useChatStore((s) => s.conversations);
-  const conversations = useMemo(
-    () => allConversations.filter((c) => c.status !== 'archived'),
-    [allConversations],
-  );
+  const conversations = useInboxConversations();
+  const ensureEventGroupConversation = useChatStore((s) => s.ensureEventGroupConversation);
   const openConversation = useFittedOpenConversation();
   const viewer = useStore((s) => s.currentUser);
   const groups = useStore((s) => s.groups);
@@ -61,7 +52,7 @@ export function ChatInboxPanel({ onClose }: { onClose: () => void }) {
     <div
       ref={panelRef}
       className={cn(
-        'chat-inbox-phone fixed z-sheet flex flex-col border shadow-soft-lg overflow-hidden copilot-shift',
+        'chat-inbox-phone fixed z-modal-high flex flex-col border shadow-soft-lg overflow-hidden copilot-shift',
         'bg-surface border-border text-ink',
         'inset-x-0 rounded-t-3xl',
         'md:left-auto md:right-6 md:w-[360px] md:rounded-3xl',
@@ -116,31 +107,52 @@ export function ChatInboxPanel({ onClose }: { onClose: () => void }) {
                 {items.map((c) => {
                   const Icon = TYPE_ICON[c.type];
                   const perm = canOpenConversation(viewer, c, { groups, companyJoinRequests });
-                  return (
-                    <li key={c.id}>
-                      <button
-                        type="button"
-                        onClick={() => openConversation(c.id)}
-                        className="w-full text-left rounded-2xl px-3 py-2.5 hover:bg-ink/5 flex gap-3 items-start"
-                      >
-                        <Icon className="w-4 h-4 text-brand shrink-0 mt-0.5" />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-bold truncate">{c.title}</p>
+                  if (!canListInboxConversation(viewer, c, { groups, companyJoinRequests })) return null;
+                  const statusOnly = !perm.canRead;
+                  const body = (
+                    <>
+                      <Icon className="w-4 h-4 text-brand shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold truncate">{c.title}</p>
+                        {!statusOnly && (
                           <p className="text-xs text-ink-muted truncate">
                             {t(c.lastMessagePreview.el, c.lastMessagePreview.en)}
                           </p>
-                          {!perm.canSend && perm.reasonIfLocked && (
-                            <p className={cn('text-xs mt-0.5', CHAT_TYPO.lockHint)}>
-                              {t(perm.reasonIfLocked.el, perm.reasonIfLocked.en)}
-                            </p>
-                          )}
-                        </div>
-                        {c.unreadCount > 0 && (
-                          <span className="shrink-0 min-w-[20px] h-5 rounded-full bg-brand text-brand-fg text-xs font-bold flex items-center justify-center px-1">
-                            {c.unreadCount}
-                          </span>
                         )}
+                        {perm.reasonIfLocked && (
+                          <p className={cn('text-xs mt-0.5', CHAT_TYPO.lockHint)}>
+                            {t(perm.reasonIfLocked.el, perm.reasonIfLocked.en)}
+                          </p>
+                        )}
+                      </div>
+                      {!statusOnly && c.unreadCount > 0 && (
+                        <span className="shrink-0 min-w-[20px] h-5 rounded-full bg-brand text-brand-fg text-xs font-bold flex items-center justify-center px-1">
+                          {c.unreadCount}
+                        </span>
+                      )}
+                    </>
+                  );
+                  return (
+                    <li key={c.id}>
+                      {statusOnly ? (
+                        <div className="w-full text-left rounded-2xl px-3 py-2.5 flex gap-3 items-start">
+                          {body}
+                        </div>
+                      ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const group = c.groupId ? groups.find((g) => g.id === c.groupId) : undefined;
+                          const id = group && c.type === 'event_group'
+                            ? ensureEventGroupConversation({ groupId: group.id, eventId: group.eventId, title: c.title, participantUserIds: group.members, meetingPoint: group.meetingPoint, selfUserId: viewer?.id })
+                            : c.id;
+                          openConversation(id);
+                        }}
+                        className="w-full text-left rounded-2xl px-3 py-2.5 hover:bg-ink/5 flex gap-3 items-start"
+                      >
+                        {body}
                       </button>
+                      )}
                     </li>
                   );
                 })}

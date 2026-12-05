@@ -100,9 +100,10 @@ export const mockWallPosts: WallPost[] = [
     eventId: 'e7',
     audience: { base: 'connections' },
     createdAt: ago(60 * 20),
-    reactions: { u2: 'clap', u3: 'haha' },
+    reactions: { u2: 'clap', u3: 'haha', u4: 'love' },
     comments: [
       { id: 'wc2', authorId: 'u2', text: 'Εγώ! Στείλε μου στο chat 🙌', createdAt: ago(60 * 19) },
+      { id: 'wc9', authorId: 'u3', text: 'Μέσα κι εγώ!', createdAt: ago(60 * 18) },
     ],
   },
   {
@@ -137,6 +138,8 @@ export const mockWallActivity: WallActivity[] = [
   { id: 'wa2', recipientId: 'u1', actorId: 'u2', kind: 'comment', postId: 'wp8', excerpt: 'Εγώ! Στείλε μου στο chat 🙌', createdAt: ago(60 * 19), read: false },
   { id: 'wa3', recipientId: 'u1', actorId: 'u3', kind: 'wall_post', postId: 'wp9', excerpt: 'Χάρηκα πολύ στο θερινό σινεμά, Alex!', createdAt: ago(60 * 30), read: true },
   { id: 'wa4', recipientId: 'u1', actorId: 'u3', kind: 'reaction', postId: 'wp8', reaction: 'haha', createdAt: ago(60 * 19 + 30), read: true },
+  { id: 'wa5', recipientId: 'u1', actorId: 'u4', kind: 'reaction', postId: 'wp8', reaction: 'love', createdAt: ago(60 * 20), read: true },
+  { id: 'wa6', recipientId: 'u1', actorId: 'u3', kind: 'comment', postId: 'wp8', excerpt: 'Μέσα κι εγώ!', createdAt: ago(60 * 18), read: true },
 ];
 
 export const mockAudienceLists: AudienceList[] = [

@@ -8,7 +8,6 @@ import { cn } from '../../lib/utils';
 import { collectionById, collectionEvents, formingGroups } from '../../lib/outings';
 import { usePublishPageSnapshot } from '../../hooks/usePublishPageSnapshot';
 import { EventCard } from '../events/EventCard';
-import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
 import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 import { EmptyState } from '../common/EmptyState';
 import { Chip } from '../common/Chip';
@@ -120,7 +119,6 @@ export default function CollectionPageContent() {
         />
       ) : (
         <>
-          <DiscoverCardImagePicker depth={cardImage.depth} options={cardImage.options} onChange={cardImage.setDepth} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {list.map((e) => (
               <EventCard key={e.id} event={e} imageDepth={cardImage.depth} />

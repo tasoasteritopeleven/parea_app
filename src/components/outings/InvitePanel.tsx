@@ -24,13 +24,15 @@ export function InvitePanel({ group, event }: { group: Group; event: Event }) {
   const setPlanInviteCover = useStore((s) => s.setPlanInviteCover);
   const syncPlanInvite = useStore((s) => s.syncPlanInvite);
   const pullInviteResponses = useStore((s) => s.pullInviteResponses);
+  const planInviteLink = useStore((s) => s.planInviteLink);
   const [copied, setCopied] = useState(false);
   const invite = invites.find((i) => i.groupId === group.id && i.hostId === me?.id);
   const covers = coversFor(event.category);
   const [pendingCover, setPendingCover] = useState(covers[0].id);
   const [coverOpen, setCoverOpen] = useState(false);
   const cover = coverById(invite?.coverId ?? pendingCover, event.category);
-  const link = invite ? `${window.location.origin}/i/${invite.id}` : '';
+  // The link carries the card (#fragment), so it opens on any device, server or not.
+  const link = invite ? planInviteLink(invite.id, window.location.origin) : '';
   const seatsLeft = Math.max(0, group.targetSize - group.members.length);
   const host = users.find((u) => u.id === (invite?.hostId ?? me?.id));
 
@@ -53,7 +55,7 @@ export function InvitePanel({ group, event }: { group: Group; event: Event }) {
       toast.error(t('Δεν έγινε ο σύνδεσμος', 'Could not create the link'));
       return;
     }
-    const url = `${window.location.origin}/i/${id}`;
+    const url = useStore.getState().planInviteLink(id, window.location.origin);
     toast.success(t('Έτοιμος ο σύνδεσμος πρόσκλησης', 'Invite link ready'), {
       action: {
         label: t('Αντιγραφή', 'Copy'),
@@ -185,11 +187,14 @@ export function InvitePanel({ group, event }: { group: Group; event: Event }) {
               </Button>
             </div>
           )}
-          {/* Upstream removed the always-on aside; only the exception is said: the link
-              did not reach the server, so it opens on this device only. */}
+          {/* Only the exception is said: without a server, answers come back as a
+              reply link that counts when opened on this device (Φ29). */}
           {!invite.remoteSyncedAt && (
             <p className="mt-2 text-xs font-medium text-ink-muted">
-              {t('Ο σύνδεσμος ανοίγει προς το παρόν μόνο σε αυτή τη συσκευή.', 'For now the link opens on this device only.')}
+              {t(
+                'Εδώ δεν υπάρχει server: οι φίλοι σου σού στέλνουν την απάντηση ως σύνδεσμο — άνοιξέ τον σε αυτή τη συσκευή.',
+                'No server here: friends send their answer back as a link — open it on this device.',
+              )}
             </p>
           )}
         </div>

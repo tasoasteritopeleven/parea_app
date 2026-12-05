@@ -8,23 +8,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { runtimeDir } from './runtimeDir.ts';
+import { sanitizeCard, sanitizeReply, type InviteCard } from '../src/lib/inviteCard.ts';
+
+// One card and one answer shape for the app and the server (src/lib/inviteCard.ts).
+export { sanitizeCard, sanitizeReply as sanitizeResponse, type InviteCard };
 
 export const INVITE_ID_PATTERN = /^[A-Za-z0-9_-]{3,64}$/;
 export const MAX_RESPONSES_PER_INVITE = 100;
 
-export interface InviteCard {
-  eventId: string;
-  eventTitle: string;
-  date: string;
-  time: string;
-  area: string;
-  category: string;
-  coverId: string;
-  hostFirstName: string;
-  members: number;
-  targetSize: number;
-  closed: boolean;
-}
 
 export type InviteStatus = 'going' | 'maybe' | 'no';
 
@@ -35,7 +27,7 @@ export interface StoredResponse {
   at: string;
 }
 
-export function openInvitesDb(file = path.join(process.cwd(), 'data', 'runtime', 'invites.db')): DatabaseSync {
+export function openInvitesDb(file = path.join(runtimeDir(), 'invites.db')): DatabaseSync {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(`
@@ -56,45 +48,6 @@ export function openInvitesDb(file = path.join(process.cwd(), 'data', 'runtime',
     );
   `);
   return db;
-}
-
-/** Drops control characters (code points below 32, and 127) without a control-char regex. */
-const stripControl = (v: string) => Array.from(v).filter((ch) => { const c = ch.codePointAt(0) ?? 0; return c >= 32 && c !== 127; }).join('');
-const str = (v: unknown, max: number) => (typeof v === 'string' ? stripControl(v).trim().slice(0, max) : '');
-const int = (v: unknown, min: number, max: number) => {
-  const n = typeof v === 'number' ? v : Number(v);
-  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : null;
-};
-
-/** Accepts only the public fields, bounded; anything else is dropped. */
-export function sanitizeCard(raw: unknown): InviteCard | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const r = raw as Record<string, unknown>;
-  const card: InviteCard = {
-    eventId: str(r.eventId, 64),
-    eventTitle: str(r.eventTitle, 140),
-    date: str(r.date, 10),
-    time: str(r.time, 5),
-    area: str(r.area, 80),
-    category: str(r.category, 40),
-    coverId: str(r.coverId, 40),
-    hostFirstName: str(r.hostFirstName, 40),
-    members: int(r.members, 0, 50) ?? -1,
-    targetSize: int(r.targetSize, 1, 50) ?? -1,
-    closed: r.closed === true,
-  };
-  if (!card.eventId || !card.eventTitle || !/^\d{4}-\d{2}-\d{2}$/.test(card.date) || !/^\d{1,2}:\d{2}$/.test(card.time)) return null;
-  if (card.members < 0 || card.targetSize < 1) return null;
-  return card;
-}
-
-export function sanitizeResponse(raw: unknown): { name: string; status: InviteStatus } | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const r = raw as Record<string, unknown>;
-  const name = str(r.name, 40).replace(/\s+/g, ' ');
-  const status = r.status;
-  if (name.length < 2 || (status !== 'going' && status !== 'maybe' && status !== 'no')) return null;
-  return { name, status };
 }
 
 const hashKey = (key: string) => createHash('sha256').update(key).digest('hex');

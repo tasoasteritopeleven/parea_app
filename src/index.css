@@ -1,6 +1,15 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Outfit:wght@700;800;900&family=Poppins:wght@600;700;800&display=swap');
 @import "tailwindcss";
 
+@keyframes reaction-pop {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.25); }
+}
+
+@utility animate-reaction-pop {
+  animation: reaction-pop 220ms ease-out;
+}
+
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
 
@@ -40,6 +49,8 @@
   --z-banner: 80;
   --z-topnav: 90;
   --z-modal: 100;
+  /* Dims open chat popups while the inbox (z-modal-high) is on top. */
+  --z-modal-scrim: 105;
   --z-modal-high: 110;
   --z-fullscreen: 120;
   --z-palette: 130;
@@ -99,9 +110,9 @@
   /* Reserved phone dock (Find Nakamas) sitting on top of the tab bar.
      min-h-11 plus the pill border — keep in sync with MobileDock. */
   --mobile-dock-h: 48px;
-  /* Floated straw-hat chat control (w-24 / md:w-28). */
-  --chat-hat-fab: 6rem;
-  --chat-hat-bottom: calc(var(--bottom-nav-total) + 6px + env(safe-area-inset-bottom, 0px));
+  /* Floated straw-hat chat control (w-20 / md:w-28). */
+  --chat-hat-fab: 5rem;
+  --chat-hat-bottom: calc(var(--bottom-nav-total) + 10px + env(safe-area-inset-bottom, 0px));
   --chat-hat-bottom-event: calc(var(--bottom-nav-total) + 5.25rem + env(safe-area-inset-bottom, 0px));
   --chat-hat-bottom-composer: 7rem;
   /* BottomNav + fab-zone gap + dock + air so the last card sits fully above the pill. */
@@ -127,6 +138,12 @@
 /* Straw-hat FAB + the surfaces that must clear its full rectangle. */
 .chat-hat-fab {
   bottom: var(--chat-hat-bottom);
+}
+/* Floating controls must never sit on top of an open modal or its scrim. */
+body:has([role='dialog'], [role='alertdialog']) .chat-hat-fab,
+body:has([role='dialog'], [role='alertdialog']) .mobile-dock {
+  opacity: 0;
+  pointer-events: none;
 }
 .chat-hat-fab[data-placed] {
   bottom: auto;
@@ -196,6 +213,7 @@ html[data-chat-hat='composer'] .chat-hat-fab[data-placed] {
   right: auto;
 }
 
+/* Greeting / Πριν πας in-widget search: white fill, dark text (not theme glass). */
 .hero-search-field {
   background-color: #ffffff;
   color: #171614;
@@ -255,7 +273,8 @@ body[data-search-open] .mobile-dock {
 }
 [data-theme="vibrant-dark"],
 [data-theme="bento-dark"],
-[data-theme="neon-dark"] {
+[data-theme="neon-dark"],
+[data-theme="classic-dark"] {
   --color-ink: #ffffff;
   --color-ink-muted: #e5e7eb;
   --color-ink-faint: #d1d5db;
@@ -316,6 +335,23 @@ body[data-search-open] .mobile-dock {
   --color-hero-to: #065f46;
   --color-hero-accent-from: #a7f3d0;
   --color-hero-accent-to: #99f6e4;
+}
+[data-theme="classic-dark"] {
+  /* Teal-tinted neutrals matching the calm classic palette */
+  --color-surface: #101a1a;
+  --color-surface-raised: #16211f;
+  --color-border: rgb(45 75 72 / 0.5);
+  --color-border-strong: rgb(56 94 90 / 0.7);
+  --color-accent: #2dd4bf;
+  --color-accent-strong: #5eead4;
+  --color-accent-soft: rgb(19 78 74 / 0.25);
+  /* Light accent chip → dark fg for AA on teal */
+  --color-accent-fg: #042f2e;
+  /* Deep teal hero: anti-glow, AA-safe */
+  --color-hero-from: #0f766e;
+  --color-hero-to: #115e59;
+  --color-hero-accent-from: #99f6e4;
+  --color-hero-accent-to: #a7f3d0;
 }
 [data-theme="activebuddies"] {
   --color-ink: hsl(220 14% 12%);
@@ -561,6 +597,23 @@ time, [data-numeric], .tabular-nums { font-variant-numeric: tabular-nums; }
   line-height: 1.4;
 }
 
+/*
+ * Calendar day cells: event titles show only when the cell is wide enough to
+ * read them (desktop cells are about 72px at 1280px). The photos always show;
+ * the day button names the date and how many events it has.
+ */
+.cal-cell {
+  container-type: inline-size;
+}
+.cal-cell-text {
+  display: none;
+}
+@container (min-width: 8rem) {
+  .cal-cell-text {
+    display: block;
+  }
+}
+
 /* Readable card prose/lists under 12px card titles (11.04px, > 10px micro/buttons) */
 .card-prose {
   font-size: calc(var(--text-sm) * 0.92); /* ~11px */
@@ -763,6 +816,7 @@ time, [data-numeric], .tabular-nums { font-variant-numeric: tabular-nums; }
 @utility z-banner { z-index: var(--z-banner); }
 @utility z-topnav { z-index: var(--z-topnav); }
 @utility z-modal { z-index: var(--z-modal); }
+@utility z-modal-scrim { z-index: var(--z-modal-scrim); }
 @utility z-modal-high { z-index: var(--z-modal-high); }
 @utility z-fullscreen { z-index: var(--z-fullscreen); }
 @utility z-palette { z-index: var(--z-palette); }
@@ -1385,4 +1439,196 @@ time, [data-numeric], .tabular-nums { font-variant-numeric: tabular-nums; }
     position: absolute;
     inset: -6px 0;
   }
+}
+
+/*
+ * Sampled cover tone on the greeting widget and «Πριν πας» sheet.
+ * Dark photos flip ink/surface tokens so title, body, chips and buttons go
+ * light; light photos keep dark type.
+ */
+[data-cover-tone='dark'][data-image-depth='full'],
+[data-hero-cover-tone='dark'],
+[data-modal-panel][data-cover-tone='dark'] {
+  --color-ink: #ffffff;
+  --color-ink-muted: rgb(255 255 255 / 0.84);
+  --color-ink-faint: rgb(255 255 255 / 0.72);
+  --color-surface: rgb(0 0 0 / 0.38);
+  --color-surface-raised: rgb(255 255 255 / 0.16);
+  --color-border: rgb(255 255 255 / 0.38);
+  --color-border-strong: rgb(255 255 255 / 0.55);
+  color: #fff;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.72);
+}
+
+[data-cover-tone='light'][data-image-depth='full'],
+[data-hero-cover-tone='light'],
+[data-modal-panel][data-cover-tone='light'] {
+  --color-ink: #171614;
+  --color-ink-muted: rgb(38 42 51 / 0.88);
+  --color-ink-faint: rgb(38 42 51 / 0.72);
+  --color-surface: rgb(255 255 255 / 0.62);
+  --color-surface-raised: rgb(255 255 255 / 0.78);
+  --color-border: rgb(23 22 20 / 0.22);
+  --color-border-strong: rgb(23 22 20 / 0.34);
+  color: #171614;
+  text-shadow: none;
+}
+
+/* Photo-sheet scroller: iOS nested overflow + no scroll chaining to the page. */
+[data-modal-panel] {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+/*
+ * Status hues (amber/orange/emerald/rose/sky/accent) are hardcoded Tailwind
+ * utilities, not --color-ink. On a sampled dark cover they stay dark-700
+ * because `dark:` only follows the app theme — bump them to light-on-dark
+ * so scores, chips, percentages and icons stay WCAG-readable. Light covers
+ * get the inverse (deep hues) so yellow-500 never sits on a pale sky.
+ */
+[data-cover-tone='dark'][data-image-depth='full'],
+[data-hero-cover-tone='dark'],
+[data-modal-panel][data-cover-tone='dark'] {
+  --cover-status-amber: #ffe08a;
+  --cover-status-orange: #ffc078;
+  --cover-status-emerald: #a7f3d0;
+  --cover-status-rose: #fda4af;
+  --cover-status-sky: #bae6fd;
+  --cover-status-indigo: #c7d2fe;
+  /* Mint/cyan/teal fail on this street cover — fall back to white, not a mid mint. */
+  --cover-status-accent: #ffffff;
+  --color-accent-soft: rgb(8 47 48 / 0.82);
+  --cover-start-hour-bg: rgb(8 47 48 / 0.82);
+  --cover-start-hour-fg: #ffffff;
+}
+
+[data-cover-tone='light'][data-image-depth='full'],
+[data-hero-cover-tone='light'],
+[data-modal-panel][data-cover-tone='light'] {
+  --cover-status-amber: #b45309;
+  --cover-status-orange: #c2410c;
+  --cover-status-emerald: #047857;
+  --cover-status-rose: #be123c;
+  --cover-status-sky: #0369a1;
+  --cover-status-indigo: #4338ca;
+  --cover-status-accent: var(--color-accent-strong);
+  /* Light photo: light chip fill so cover ink / sky rain % stay AA. Accent is the border. */
+  --cover-start-hour-bg: rgb(255 255 255 / 0.94);
+  --cover-start-hour-fg: #171614;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-amber-400, .text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800),
+[data-hero-cover-tone='dark'] :is(.text-amber-400, .text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-amber-400, .text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800),
+[data-cover-tone='light'][data-image-depth='full'] :is(.text-amber-400, .text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800),
+[data-hero-cover-tone='light'] :is(.text-amber-400, .text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800),
+[data-modal-panel][data-cover-tone='light'] :is(.text-amber-400, .text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800) {
+  color: var(--cover-status-amber) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-orange-400, .text-orange-500, .text-orange-600),
+[data-hero-cover-tone='dark'] :is(.text-orange-400, .text-orange-500, .text-orange-600),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-orange-400, .text-orange-500, .text-orange-600),
+[data-cover-tone='light'][data-image-depth='full'] :is(.text-orange-400, .text-orange-500, .text-orange-600),
+[data-hero-cover-tone='light'] :is(.text-orange-400, .text-orange-500, .text-orange-600),
+[data-modal-panel][data-cover-tone='light'] :is(.text-orange-400, .text-orange-500, .text-orange-600) {
+  color: var(--cover-status-orange) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-emerald-400, .text-emerald-500, .text-emerald-600, .text-emerald-700),
+[data-hero-cover-tone='dark'] :is(.text-emerald-400, .text-emerald-500, .text-emerald-600, .text-emerald-700),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-emerald-400, .text-emerald-500, .text-emerald-600, .text-emerald-700),
+[data-cover-tone='light'][data-image-depth='full'] :is(.text-emerald-400, .text-emerald-500, .text-emerald-600, .text-emerald-700),
+[data-hero-cover-tone='light'] :is(.text-emerald-400, .text-emerald-500, .text-emerald-600, .text-emerald-700),
+[data-modal-panel][data-cover-tone='light'] :is(.text-emerald-400, .text-emerald-500, .text-emerald-600, .text-emerald-700) {
+  color: var(--cover-status-emerald) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-rose-300, .text-rose-400, .text-rose-500, .text-rose-600, .text-rose-700, .text-rose-800),
+[data-hero-cover-tone='dark'] :is(.text-rose-300, .text-rose-400, .text-rose-500, .text-rose-600, .text-rose-700, .text-rose-800),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-rose-300, .text-rose-400, .text-rose-500, .text-rose-600, .text-rose-700, .text-rose-800),
+[data-cover-tone='light'][data-image-depth='full'] :is(.text-rose-300, .text-rose-400, .text-rose-500, .text-rose-600, .text-rose-700, .text-rose-800),
+[data-hero-cover-tone='light'] :is(.text-rose-300, .text-rose-400, .text-rose-500, .text-rose-600, .text-rose-700, .text-rose-800),
+[data-modal-panel][data-cover-tone='light'] :is(.text-rose-300, .text-rose-400, .text-rose-500, .text-rose-600, .text-rose-700, .text-rose-800) {
+  color: var(--cover-status-rose) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-sky-300, .text-sky-400, .text-sky-500, .text-sky-600, .text-sky-700),
+[data-hero-cover-tone='dark'] :is(.text-sky-300, .text-sky-400, .text-sky-500, .text-sky-600, .text-sky-700),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-sky-300, .text-sky-400, .text-sky-500, .text-sky-600, .text-sky-700),
+[data-cover-tone='light'][data-image-depth='full'] :is(.text-sky-300, .text-sky-400, .text-sky-500, .text-sky-600, .text-sky-700),
+[data-hero-cover-tone='light'] :is(.text-sky-300, .text-sky-400, .text-sky-500, .text-sky-600, .text-sky-700),
+[data-modal-panel][data-cover-tone='light'] :is(.text-sky-300, .text-sky-400, .text-sky-500, .text-sky-600, .text-sky-700) {
+  color: var(--cover-status-sky) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-indigo-400, .text-indigo-500),
+[data-hero-cover-tone='dark'] :is(.text-indigo-400, .text-indigo-500),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-indigo-400, .text-indigo-500),
+[data-cover-tone='light'][data-image-depth='full'] :is(.text-indigo-400, .text-indigo-500),
+[data-hero-cover-tone='light'] :is(.text-indigo-400, .text-indigo-500),
+[data-modal-panel][data-cover-tone='light'] :is(.text-indigo-400, .text-indigo-500) {
+  color: var(--cover-status-indigo) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-accent-strong, .text-accent-strong\/85, .text-accent),
+[data-hero-cover-tone='dark'] :is(.text-accent-strong, .text-accent-strong\/85, .text-accent),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-accent-strong, .text-accent-strong\/85, .text-accent),
+[data-cover-tone='dark'][data-image-depth='full'] :is(.text-teal-400, .text-teal-500, .text-teal-600, .text-teal-700, .text-cyan-400, .text-cyan-500, .text-cyan-600, .text-cyan-700),
+[data-hero-cover-tone='dark'] :is(.text-teal-400, .text-teal-500, .text-teal-600, .text-teal-700, .text-cyan-400, .text-cyan-500, .text-cyan-600, .text-cyan-700),
+[data-modal-panel][data-cover-tone='dark'] :is(.text-teal-400, .text-teal-500, .text-teal-600, .text-teal-700, .text-cyan-400, .text-cyan-500, .text-cyan-600, .text-cyan-700) {
+  color: var(--cover-status-accent) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] .bg-accent-soft,
+[data-hero-cover-tone='dark'] .bg-accent-soft,
+[data-modal-panel][data-cover-tone='dark'] .bg-accent-soft {
+  background-color: var(--color-accent-soft) !important;
+  color: #fff !important;
+}
+
+/* Start-hour forecast tile: paired fill + ink per cover. Do not use theme
+ * accent-soft under light-cover black type (Vibrant Dark #3D1A3A is 1.2:1). */
+[data-cover-tone='light'][data-image-depth='full'] [data-start-hour],
+[data-hero-cover-tone='light'] [data-start-hour],
+[data-modal-panel][data-cover-tone='light'] [data-start-hour],
+[data-event-conditions-extended][data-cover-tone='light'] [data-start-hour] {
+  background-color: var(--cover-start-hour-bg, rgb(255 255 255 / 0.94)) !important;
+  color: var(--cover-start-hour-fg, #171614) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] [data-start-hour],
+[data-hero-cover-tone='dark'] [data-start-hour],
+[data-modal-panel][data-cover-tone='dark'] [data-start-hour],
+[data-event-conditions-extended][data-cover-tone='dark'] [data-start-hour] {
+  background-color: var(--cover-start-hour-bg, rgb(8 47 48 / 0.82)) !important;
+  color: var(--cover-start-hour-fg, #ffffff) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.stroke-amber-500, .stroke-amber-400),
+[data-hero-cover-tone='dark'] :is(.stroke-amber-500, .stroke-amber-400),
+[data-modal-panel][data-cover-tone='dark'] :is(.stroke-amber-500, .stroke-amber-400),
+[data-cover-tone='light'][data-image-depth='full'] :is(.stroke-amber-500, .stroke-amber-400),
+[data-hero-cover-tone='light'] :is(.stroke-amber-500, .stroke-amber-400),
+[data-modal-panel][data-cover-tone='light'] :is(.stroke-amber-500, .stroke-amber-400) {
+  stroke: var(--cover-status-amber) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.stroke-emerald-500, .stroke-emerald-400),
+[data-hero-cover-tone='dark'] :is(.stroke-emerald-500, .stroke-emerald-400),
+[data-modal-panel][data-cover-tone='dark'] :is(.stroke-emerald-500, .stroke-emerald-400),
+[data-cover-tone='light'][data-image-depth='full'] :is(.stroke-emerald-500, .stroke-emerald-400),
+[data-hero-cover-tone='light'] :is(.stroke-emerald-500, .stroke-emerald-400),
+[data-modal-panel][data-cover-tone='light'] :is(.stroke-emerald-500, .stroke-emerald-400) {
+  stroke: var(--cover-status-emerald) !important;
+}
+
+[data-cover-tone='dark'][data-image-depth='full'] :is(.stroke-rose-500, .stroke-rose-400),
+[data-hero-cover-tone='dark'] :is(.stroke-rose-500, .stroke-rose-400),
+[data-modal-panel][data-cover-tone='dark'] :is(.stroke-rose-500, .stroke-rose-400),
+[data-cover-tone='light'][data-image-depth='full'] :is(.stroke-rose-500, .stroke-rose-400),
+[data-hero-cover-tone='light'] :is(.stroke-rose-500, .stroke-rose-400),
+[data-modal-panel][data-cover-tone='light'] :is(.stroke-rose-500, .stroke-rose-400) {
+  stroke: var(--cover-status-rose) !important;
 }

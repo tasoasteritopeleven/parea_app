@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { Users, PanelRightClose } from 'lucide-react';
+import { PanelRightClose } from 'lucide-react';
 import { useLanguage } from '../../lib/i18n';
 import { useThemeStyles } from '../../hooks/useThemeStyles';
 import { usePlansFormingFeed } from '../../hooks/usePlansFormingFeed';
@@ -16,37 +16,9 @@ import {
 import { cn } from '../../lib/utils';
 import { toast } from 'sonner';
 import { countNoun } from '../../lib/plural';
-import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
 import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 
-export function PlansFormingSidebarReopenTab() {
-  const { t } = useLanguage();
-  const setOpen = useStore((s) => s.setPlansFormingSidebarOpen);
-  const sidebarOpen = useStore((s) => s.plansFormingSidebarOpen);
-  const tok = useThemeStyles();
-
-  if (sidebarOpen) return null;
-
-  return (
-    <button
-      type="button"
-      onClick={() => setOpen(true)}
-      className={cn(
-        'hidden xl:flex fixed right-0 top-1/2 -translate-y-1/2 z-30 flex-col items-center gap-1',
-        'rounded-l-xl border border-r-0 py-3 px-1.5 shadow-soft-md min-w-[36px]',
-        'transition-colors hover:bg-cyan-50',
-        tok.isDark ? 'bg-[#0c1016]/95 border-white/10 text-cyan-300' : 'bg-white border-gray-200 text-cyan-700',
-      )}
-      aria-label={t('Βρες Nakamas — παρέα για εκδήλωση', 'Find Nakamas — company for an event')}
-      title={t('Βρες Nakamas', 'Find Nakamas')}
-    >
-      <Users className="w-4 h-4 shrink-0" />
-      <span className="text-xs font-bold [writing-mode:vertical-rl] rotate-180 tracking-wide">
-        {t('Βρες Nakamas', 'Find Nakamas')}
-      </span>
-    </button>
-  );
-}
+export { PlansFormingSidebarReopenTab } from './PlansFormingSidebarReopenTab';
 
 export function PlansFormingSidebar({ className }: { className?: string }) {
   const { t } = useLanguage();
@@ -103,7 +75,7 @@ export function PlansFormingSidebar({ className }: { className?: string }) {
               'shrink-0 min-h-9 min-w-9 rounded-full flex items-center justify-center',
               isDark ? 'hover:bg-white/10 text-gray-400' : 'hover:bg-gray-200/70 text-gray-500',
             )}
-            aria-label={t('Κλείσιμο sidebar', 'Close sidebar')}
+            aria-label={t('Κλείσιμο πλαϊνής στήλης', 'Close sidebar')}
             title={t('Κλείσιμο', 'Close')}
           >
             <PanelRightClose className="w-4 h-4" />
@@ -114,12 +86,6 @@ export function PlansFormingSidebar({ className }: { className?: string }) {
         {feed.insights.compatiblePlans === 0 && (
           <PlansFormingStatsBar insights={feed.insights} compact plain isDark={isDark} />
         )}
-
-        <DiscoverCardImagePicker
-          depth={cardImage.depth}
-          options={cardImage.options}
-          onChange={cardImage.setDepth}
-        />
 
         {feed.insights.pendingJoinsToReview > 0 && (
           <button
@@ -204,7 +170,7 @@ export function PlansFormingSidebar({ className }: { className?: string }) {
                   title={t('Ομάδες με θέσεις', 'Groups with spots')}
                   subtitle={
                     recruitingSpots > 0
-                      ? t(`${recruitingSpots} ανοιχτές θέσεις`, `${recruitingSpots} open spots`)
+                      ? t(countNoun(recruitingSpots, 'ανοιχτή θέση', 'ανοιχτές θέσεις'), countNoun(recruitingSpots, 'open spot', 'open spots'))
                       : undefined
                   }
                 />

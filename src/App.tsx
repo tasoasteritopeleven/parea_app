@@ -6,7 +6,7 @@ import { AppShell } from "./components/layout/AppShell";
 import { RouteLifecycle } from "./components/common/RouteLifecycle";
 import { OfflineBanner } from "./components/common/OfflineBanner";
 import { CspViolationToast } from "./components/common/CspViolationToast";
-import { CommandPalette } from "./components/common/CommandPalette";
+import { CommandPaletteHost } from "./components/common/CommandPaletteHost";
 import { RequireAdmin } from "./components/auth/RequireAdmin";
 import { RequireOrganizer } from "./components/auth/RequireOrganizer";
 import { CopilotBridge } from "./components/copilot/CopilotBridge";
@@ -55,11 +55,13 @@ const OurNight = lazy(routeLoaders.ourNight);
 const Collections = lazy(routeLoaders.collections);
 const Tags = lazy(routeLoaders.tags);
 const InvitePublic = lazy(routeLoaders.invitePublic);
+const InviteReply = lazy(routeLoaders.inviteReply);
+const VenueHold = lazy(routeLoaders.venueHold);
 const OrganizerEmbed = lazy(routeLoaders.organizerEmbed);
 
 /** Pages anyone with the link may open, without an account (Φ27). */
 function isPublicPath(pathname: string): boolean {
-  return /^\/i\/[^/]+$/.test(pathname) || /^\/embed\/organizer\/[^/]+$/.test(pathname);
+  return /^\/i\/[^/]+(\/r)?$/.test(pathname) || /^\/venue\/[^/]+$/.test(pathname) || /^\/embed\/organizer\/[^/]+$/.test(pathname);
 }
 
 export default function App() {
@@ -107,6 +109,8 @@ export default function App() {
         <Suspense fallback={<PageLoading />}>
           <Routes location={location} key={location.pathname}>
             <Route path="/i/:inviteId" element={<ErrorBoundary><InvitePublic /></ErrorBoundary>} />
+            <Route path="/i/:inviteId/r" element={<ErrorBoundary><InviteReply /></ErrorBoundary>} />
+            <Route path="/venue/:holdId" element={<ErrorBoundary><VenueHold /></ErrorBoundary>} />
             <Route path="/embed/organizer/:id" element={<ErrorBoundary><OrganizerEmbed /></ErrorBoundary>} />
           </Routes>
         </Suspense>
@@ -145,7 +149,7 @@ export default function App() {
       <RouteLifecycle />
       <OfflineBanner />
       <CspViolationToast />
-      <CommandPalette />
+      <CommandPaletteHost />
       <CopilotBridge />
       <AppShell>
       <AnimatePresence mode="popLayout">
@@ -162,6 +166,7 @@ export default function App() {
 
             <Route path="/agenda" element={<ErrorBoundary><MyCalendar /></ErrorBoundary>} />
             <Route path="/calendar" element={<Navigate to="/agenda" replace />} />
+            <Route path="/inbox" element={<Navigate to="/chats" replace />} />
             <Route path="/plans" element={<ErrorBoundary><Plans /></ErrorBoundary>} />
             <Route path="/buddy-seek" element={<ErrorBoundary><BuddySeek /></ErrorBoundary>} />
             <Route path="/history" element={<ErrorBoundary><History /></ErrorBoundary>} />

@@ -1,5 +1,5 @@
-import { useState, useCallback, useEffect } from 'react';
-import { Maximize, Minimize, ShieldAlert, MapPin } from 'lucide-react';
+import { lazy, Suspense, useState, useCallback, useEffect } from 'react';
+import { Maximize, Minimize, MapPin } from 'lucide-react';
 import {
   APIProvider,
   Map,
@@ -10,11 +10,19 @@ import {
 } from '@vis.gl/react-google-maps';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { useLanguage } from '../../lib/i18n';
-import { getGoogleMapsApiKey, isGoogleMapsConfigured } from '../../lib/maps';
+import {
+  getGoogleMapsApiKey,
+  hasGoogleMapsAuthFailed,
+  isGoogleMapsConfigured,
+  markGoogleMapsAuthFailed,
+  subscribeGoogleMapsAuthFailure,
+} from '../../lib/maps';
 import { cn } from '../../lib/utils';
 import type { Event } from '../../types';
 import { useStore } from '../../store';
 import { formatLocationArea } from '../../lib/eventDisplay';
+
+const EventLeafletFallbackMap = lazy(() => import('./EventLeafletFallbackMap'));
 
 export type EventDetailMapAccent = 'classic' | 'vibrant' | 'neon' | 'bento';
 
@@ -119,8 +127,13 @@ export function EventMap({ event, accent, darkSurface = false, className }: Even
   const me = useStore((s) => s.currentUser);
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
   const [markerFocused, setMarkerFocused] = useState(false);
+  const [mapsAuthFailed, setMapsAuthFailed] = useState(() => hasGoogleMapsAuthFailed());
   const apiKey = getGoogleMapsApiKey();
-  const mapsReady = isGoogleMapsConfigured();
+  const mapsReady = isGoogleMapsConfigured() && !mapsAuthFailed;
+
+  useEffect(() => {
+    return subscribeGoogleMapsAuthFailure(() => setMapsAuthFailed(true));
+  }, []);
   const pin = PIN[accent];
   const tok = darkSurface ? TOKENS.dark : TOKENS.light;
   const accentText =
@@ -221,17 +234,25 @@ export function EventMap({ event, accent, darkSurface = false, className }: Even
         {mapsReady && apiKey ? (
           <ErrorBoundary
             fallback={
-              <div className="w-full h-full flex items-center justify-center bg-[#e5e3df] p-4 text-center">
-                <div className="bg-white p-3 rounded-2xl shadow-soft border border-red-100">
-                  <ShieldAlert className="w-6 h-6 text-red-500 mx-auto mb-2" />
-                  <p className="text-xs text-gray-600">
-                    {t('Ο χάρτης δεν είναι διαθέσιμος.', 'Map unavailable.')}
-                  </p>
-                </div>
-              </div>
+              <Suspense fallback={<div className={cn('w-full h-full', tok.canvas)} />}>
+                <EventLeafletFallbackMap
+                  lat={lat}
+                  lng={lng}
+                  title={event.title}
+                  locationLine={locationLine}
+                  meetingPoint={meetingPoint}
+                  onCentered={() => setMarkerFocused(true)}
+                />
+              </Suspense>
             }
           >
-            <APIProvider apiKey={apiKey} version="weekly">
+            <APIProvider
+              apiKey={apiKey}
+              version="weekly"
+              language={language}
+              region="GR"
+              onError={() => markGoogleMapsAuthFailed()}
+            >
               <Map
                 defaultCenter={{ lat, lng }}
                 defaultZoom={15}
@@ -253,33 +274,25 @@ export function EventMap({ event, accent, darkSurface = false, className }: Even
             </APIProvider>
           </ErrorBoundary>
         ) : (
-          <div className={cn('w-full h-full relative flex flex-col items-center justify-center overflow-hidden p-4', tok.canvas)}>
-            <button
-              type="button"
-              onClick={() => setMarkerFocused(true)}
-              className={cn(
-                'flex flex-col items-center gap-2 rounded-2xl p-4 transition-all min-h-8',
-                tok.pulse,
-                markerFocused && 'ring-4 ring-cyan-500/40 scale-105',
-              )}
-            >
-              <MapPin className={cn('w-8 h-8', accentText)} />
-              <p className={cn('text-sm font-bold text-center', tok.badge)}>{event.title}</p>
-              {locationLine && (
-                <p className={cn('text-xs font-medium text-center max-w-xs', tok.badge)}>
-                  {locationLine}
+          <Suspense
+            fallback={
+              <div className={cn('w-full h-full relative flex flex-col items-center justify-center overflow-hidden p-4', tok.canvas)}>
+                <MapPin className={cn('w-8 h-8 opacity-60', accentText)} />
+                <p className={cn('text-xs mt-2 font-medium', tok.badge)}>
+                  {t('Φόρτωση χάρτη…', 'Loading map…')}
                 </p>
-              )}
-              {meetingPoint && (
-                <p className={cn('text-xs font-bold text-center', tok.meeting)}>
-                  {t('Σημείο συνάντησης', 'Meeting point')}: {meetingPoint}
-                </p>
-              )}
-            </button>
-            <p className={cn('text-xs mt-3 font-medium', tok.badge)}>
-              {t('Προεπισκόπηση χάρτη', 'Map preview')}
-            </p>
-          </div>
+              </div>
+            }
+          >
+            <EventLeafletFallbackMap
+              lat={lat}
+              lng={lng}
+              title={event.title}
+              locationLine={locationLine}
+              meetingPoint={meetingPoint}
+              onCentered={() => setMarkerFocused(true)}
+            />
+          </Suspense>
         )}
       </div>
     </div>

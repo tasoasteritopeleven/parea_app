@@ -1,7 +1,8 @@
-﻿import React, { ReactNode, Suspense, lazy, useEffect, useState } from 'react';
+import React, { ReactNode, Suspense, lazy, useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useUIStore } from '../../store/uiStore';
-import { Toaster } from 'sonner';
+import { Toaster, toast } from 'sonner';
+import { STORAGE_FULL_EVENT } from '../../lib/safeStorage';
 import {
   Compass, CalendarCheck, ShieldCheck, Menu, Bell,
   Grid, Hash, TrendingUp, Bookmark, History, Flag, Library,
@@ -12,12 +13,11 @@ import { cn } from '../../lib/utils';
 import { useStore } from '../../store';
 import { useThemeStyles } from '../../hooks/useThemeStyles';
 import { UserMenu } from './UserMenu';
-import { PlansFormingSidebar } from '../buddySeek/PlansFormingSidebar';
-import { PlansFormingSidebarReopenTab } from '../buddySeek/PlansFormingSidebar';
+import { PlansFormingSidebarReopenTab } from '../buddySeek/PlansFormingSidebarReopenTab';
 import { isPlansRailRoute } from '../../lib/plansFormingRail';
 import { pageTitleForPath } from '../../lib/pageTitle';
 import { tierLabelEl, tierLabelEn } from '../../lib/trust';
-import { PlansFormingBottomSheet } from '../buddySeek/PlansFormingBottomSheet';
+import { PlansFormingSheetGate } from '../buddySeek/PlansFormingSheetGate';
 import { PlansFormingHeaderButton, PlansFormingMobileFab } from '../buddySeek/PlansFormingMobileFab';
 import { MobileDock } from './MobileDock';
 import { BottomNav } from './BottomNav';
@@ -33,10 +33,17 @@ import { isOrganizerUser, isPlatformAdmin } from '../../lib/roles';
 const CopilotPanel = lazy(() =>
   import('../copilot/CopilotPanel').then((m) => ({ default: m.CopilotPanel })),
 );
+const PlansFormingSidebar = lazy(() => import('../buddySeek/PlansFormingSidebar').then((m) => ({ default: m.PlansFormingSidebar })));
+const GlobalWeatherSheet = lazy(() =>
+  import('../conditions/WeatherSheet').then((m) => ({ default: m.WeatherSheet })),
+);
 import { DESKTOP_DOCK_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { useWallUnreadCount } from '../../hooks/useWallUnreadCount';
 import { useLiveCatalogDates } from '../../hooks/useLiveCatalogDates';
+import { useSeeAgainSync } from '../../hooks/useSeeAgainSync';
+import { useLoyaltyMetrics } from '../../hooks/useLoyaltyMetrics';
 import { useEnsurePendingFeedbackNotification } from '../../hooks/useEnsurePendingFeedbackNotification';
+import { useConditionsAlerts } from '../../hooks/useConditionsAlerts';
 import { useNotificationsToggle } from '../../hooks/useNotificationsToggle';
 
 function useUnreadCount() {
@@ -47,6 +54,7 @@ function useUnreadCount() {
   return notifications.filter(n => !n.read && (!n.forUserId || n.forUserId === userId)).length + wallUnread;
 }
 import { useLanguage } from '../../lib/i18n';
+import { isActiveBuddiesTheme, isDarkTheme } from '../../lib/themes';
 import { PhotoOrInitials } from '../common/PhotoOrInitials';
 import { StrawHatMark } from '../illustrations/StrawHatMark';
 import { APP_VERSION } from '../../lib/appVersion';
@@ -174,8 +182,8 @@ function NavSection({ id, title, paths, children, compact = false, rail = false 
   const { pathname } = useLocation();
   const collapsedIds = useUIStore((s) => s.navCollapsed);
   const toggle = useUIStore((s) => s.toggleNavSection);
-  const isDark = theme === 'bento-dark' || theme === 'vibrant-dark' || theme === 'neon-dark' || theme === 'activebuddies-dark';
-  const isAB = theme === 'activebuddies' || theme === 'activebuddies-dark';
+  const isDark = isDarkTheme(theme);
+  const isAB = isActiveBuddiesTheme(theme);
   const containsActive = paths.some((p) => (p === '/' ? pathname === '/' : pathname === p || pathname.startsWith(`${p}/`)));
   const collapsed = collapsedIds.includes(id) && !containsActive;
   const listId = `nav-section-${id}`;
@@ -352,7 +360,7 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
             onChange={e => setSearchValue(e.target.value)}
             onKeyDown={handleSearchKeyDown}
             placeholder={t('Αναζήτηση εκδηλώσεων...', 'Search events...')}
-            className={cn("search-control w-64 h-9 py-1.5 pl-8 pr-7 border outline-none transition-colors", tok.searchInput)}
+            className={cn("search-control w-44 xl:w-64 h-9 py-1.5 pl-8 pr-7 border outline-none transition-colors", tok.searchInput)}
           />
           <Search className={cn("absolute w-3.5 h-3.5 left-2.5 top-1/2 -translate-y-1/2", tok.isDark ? "text-gray-400" : "text-gray-400")} />
           {searchValue && (
@@ -377,7 +385,7 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
           aria-label={t('Ρυθμίσεις', 'Settings')}
           title={t('Ρυθμίσεις', 'Settings')}
           className={cn(
-            'relative flex h-9 w-9 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+            'tap-area relative flex h-9 w-9 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
             currentPath === '/settings' ? 'text-accent' : tok.muted,
             'hover:bg-black/5 dark:hover:bg-white/10',
           )}
@@ -397,11 +405,12 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
               : theme === 'vibrant' || theme === 'vibrant-dark' ? 'bg-fuchsia-600 text-white hover:bg-fuchsia-700'
               : theme === 'bento' || theme === 'bento-dark' ? 'bg-indigo-600 text-white hover:bg-indigo-700'
               : theme === 'neon' || theme === 'neon-dark' ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+              : theme === 'classic-dark' ? 'bg-teal-700 text-white hover:bg-teal-600'
               : 'bg-brand text-white hover:bg-[#0b6d6f]',
           )}
         >
           <Plus className="w-4 h-4 icon-emphasis" />
-          <span className="hidden lg:inline">{t('Δημιουργία', 'Create')}</span>
+          <span className="hidden xl:inline">{t('Δημιουργία', 'Create')}</span>
         </button>
 
         <button
@@ -412,7 +421,7 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
           onFocus={() => prefetchPath('/notifications')}
           onClick={() => toggleNotifications()}
           className={cn(
-            'relative inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg transition-colors',
+            'tap-area relative inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg transition-colors',
             notificationsOpen
               ? tok.navActive
               : theme === 'activebuddies-dark'
@@ -423,6 +432,8 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
                     ? 'text-white hover:text-emerald-400'
                     : theme === 'vibrant-dark'
                       ? 'text-white hover:text-fuchsia-400'
+                      : theme === 'classic-dark'
+                        ? 'text-white hover:text-teal-300'
                       : theme === 'vibrant'
                         ? 'text-gray-500 hover:text-fuchsia-600'
                         : theme === 'bento'
@@ -453,9 +464,9 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
               }
             >
               <div className={cn("hidden flex-col items-end", copilotDocked ? "2xl:flex" : "lg:flex")}>
-                <span className={cn("text-xs font-bold", theme === "bento-dark" || theme === "vibrant-dark" || theme === "neon-dark" || theme === "activebuddies-dark" ? "text-white" : "text-ink")}>{currentUser.name}</span>
+                <span className={cn("text-xs font-bold", isDarkTheme(theme) ? "text-white" : "text-ink")}>{currentUser.name}</span>
               </div>
-              <div className={cn("w-[28px] h-[28px] rounded-full flex items-center justify-center font-bold text-xs overflow-hidden border", theme === "activebuddies-dark" ? "bg-gray-700/50 border-gray-600 text-gray-200" : theme === "activebuddies" ? "bg-[hsl(220_14%_96%)] border-[hsl(220_13%_92%)] text-[hsl(220_14%_12%)]" : theme === "vibrant-dark" ? "bg-white/10 border-white/15 text-gray-300" : theme === "bento-dark" || theme === "neon-dark" ? "bg-emerald-900/30 border-emerald-700 text-emerald-400" : theme === "vibrant" ? "bg-gray-100 border-gray-200 text-gray-600" : theme === "bento" ? "bg-indigo-100 border-indigo-200 text-indigo-700" : theme === "neon" ? "bg-emerald-100 border-emerald-200 text-emerald-700" : "bg-cyan-100 border-cyan-200 text-brand")}>
+              <div className={cn("w-[28px] h-[28px] rounded-full flex items-center justify-center font-bold text-xs overflow-hidden border", theme === "activebuddies-dark" ? "bg-gray-700/50 border-gray-600 text-gray-200" : theme === "activebuddies" ? "bg-[hsl(220_14%_96%)] border-[hsl(220_13%_92%)] text-[hsl(220_14%_12%)]" : theme === "vibrant-dark" ? "bg-white/10 border-white/15 text-gray-300" : theme === "bento-dark" || theme === "neon-dark" ? "bg-emerald-900/30 border-emerald-700 text-emerald-400" : theme === "classic-dark" ? "bg-teal-900/30 border-teal-700 text-teal-300" : theme === "vibrant" ? "bg-gray-100 border-gray-200 text-gray-600" : theme === "bento" ? "bg-indigo-100 border-indigo-200 text-indigo-700" : theme === "neon" ? "bg-emerald-100 border-emerald-200 text-emerald-700" : "bg-cyan-100 border-cyan-200 text-brand")}>
                 <PhotoOrInitials src={currentUser.photoUrl} name={currentUser.name} />
               </div>
             </UserMenu>
@@ -472,7 +483,7 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
           )}
         </div>
 
-        <button onClick={onMenuClick} aria-label={t('Άνοιγμα μενού','Open menu')} className={cn("tap-area md:hidden", theme === "bento-dark" || theme === "vibrant-dark" || theme === "neon-dark" || theme === "activebuddies-dark" ? "text-gray-300 hover:text-white" : "text-gray-500 hover:text-ink")}>
+        <button onClick={onMenuClick} aria-label={t('Άνοιγμα μενού','Open menu')} className={cn("tap-area md:hidden", isDarkTheme(theme) ? "text-gray-300 hover:text-white" : "text-gray-500 hover:text-ink")}>
           <Menu className="h-[22px] w-[22px]" />
         </button>
       </div>
@@ -485,15 +496,31 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
 // ─────────────────────────────────────────────
 export function AppShell({ children }: { children: ReactNode }) {
   useLiveCatalogDates();
+  useSeeAgainSync();
+  useLoyaltyMetrics();
   useEnsurePendingFeedbackNotification();
+  // Weather heads-up for your own plans in the next 48 hours, in the bell.
+  useConditionsAlerts();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { t } = useLanguage();
   const theme = useStore((s) => s.theme);
   const currentUser = useStore((s) => s.currentUser);
   const tok = useThemeStyles();
   const copilotOpen = useCopilotStore((s) => s.open);
+  const plansSidebarOpen = useStore((s) => s.plansFormingSidebarOpen);
+  const isWideDesktop = useMediaQuery('(min-width: 1280px)');
   const maintenanceMode = useStore((s) => s.adminSafeguards.maintenanceMode);
   const { pathname } = useLocation();
+  // Any store that cannot save (device storage full) says so once, wherever you are.
+  useEffect(() => {
+    const onFull = () =>
+      toast.error(
+        t('Ο χώρος της συσκευής γέμισε. Η τελευταία αλλαγή δεν αποθηκεύτηκε.', 'Device storage is full. The last change was not saved.'),
+        { id: 'storage-full' },
+      );
+    window.addEventListener(STORAGE_FULL_EVENT, onFull);
+    return () => window.removeEventListener(STORAGE_FULL_EVENT, onFull);
+  }, [t]);
   // Escape closes the mobile menu (it had no keyboard way out).
   useEffect(() => {
     if (!isMobileMenuOpen) return;
@@ -517,7 +544,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     meta.setAttribute('content', usable ? bg : theme.endsWith('-dark') ? '#0f1419' : '#ffffff');
   }, [theme]);
   // The plans rail is contextual to discovery screens (lib/plansFormingRail.ts).
-  const showPlansRail = !copilotOpen && isPlansRailRoute(pathname);
+  const showPlansRail = isWideDesktop && !copilotOpen && isPlansRailRoute(pathname);
 
   useRealtimeChat(currentUser?.id);
   useFirebaseAuth();
@@ -598,7 +625,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           <MobileDock />
         </div>
         {/* The docked copilot replaces the plans-forming rail while open (both live on the right edge). */}
-        {showPlansRail && <PlansFormingSidebar />}
+        {showPlansRail && plansSidebarOpen && (
+          <Suspense fallback={<div aria-hidden className="hidden xl:block w-[300px] 2xl:w-[340px] shrink-0" />}>
+            <PlansFormingSidebar />
+          </Suspense>
+        )}
         {showPlansRail && <PlansFormingSidebarReopenTab />}
         {copilotOpen && (
           <Suspense fallback={null}>
@@ -607,11 +638,21 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       </div>
       </div>
-      <PlansFormingBottomSheet />
+      <PlansFormingSheetGate />
       <PopupChatRoot />
+      <GlobalConditionsSheetGate />
       <Toaster position="top-right" richColors closeButton />
     </div>
   );
 }
 
-
+function GlobalConditionsSheetGate() {
+  const target = useUIStore((s) => s.conditionsDeepLink);
+  const clear = useUIStore((s) => s.clearConditionsDeepLink);
+  if (!target) return null;
+  return (
+    <Suspense fallback={null}>
+      <GlobalWeatherSheet open={Boolean(target)} onClose={clear} initialTarget={target} />
+    </Suspense>
+  );
+}

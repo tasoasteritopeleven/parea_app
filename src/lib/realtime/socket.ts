@@ -4,6 +4,33 @@ import { getAuthToken } from '../authToken';
 
 let socket: Socket | null = null;
 
+/** Φ29 — calls going on in my chats, as the server last said (conversationId → state). */
+export interface CallPresence {
+  conversationId: string;
+  count: number;
+  mode: 'video' | 'audio' | null;
+  startedBy: string | null;
+  userIds: string[];
+}
+const callPresence = new Map<string, CallPresence>();
+const presenceListeners = new Set<() => void>();
+
+export function getCallPresence(conversationId: string): CallPresence | null {
+  return callPresence.get(conversationId) ?? null;
+}
+
+export function subscribeCallPresence(listener: () => void): () => void {
+  presenceListeners.add(listener);
+  return () => presenceListeners.delete(listener);
+}
+
+function onCallState(state: CallPresence) {
+  if (!state || typeof state.conversationId !== 'string') return;
+  if (state.count > 0) callPresence.set(state.conversationId, state);
+  else callPresence.delete(state.conversationId);
+  presenceListeners.forEach((fn) => fn());
+}
+
 function resolveSocketUrl(): string {
   // Static hosting (Cloudflare Pages) has no socket server: the build sets "off".
   if (appEnv.wsUrl === 'off') return '';
@@ -32,6 +59,7 @@ export function connectChatSocket(userId: string): Socket | null {
     },
     autoConnect: true,
   });
+  socket.on('call_state', onCallState);
 
   return socket;
 }
@@ -51,6 +79,8 @@ export function disconnectChatSocket(): void {
     /* ignore teardown races */
   }
   socket = null;
+  callPresence.clear();
+  presenceListeners.forEach((fn) => fn());
 }
 
 export function joinChatRoom(conversationId: string): void {

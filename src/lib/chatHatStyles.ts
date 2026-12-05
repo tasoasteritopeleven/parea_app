@@ -1,5 +1,5 @@
 /** Same box as the live chat FAB — keep picker hats at this size. */
-export const CHAT_HAT_FAB = 'w-24 h-24 md:w-28 md:h-28';
+export const CHAT_HAT_FAB = 'w-20 h-20 md:w-28 md:h-28';
 
 export type ChatHatStyle = {
   id: string;
@@ -29,7 +29,7 @@ export const CHAT_HAT_STYLES: ChatHatStyle[] = [
   { id: '04-underside', src: '/chat-hats/04-underside.png', labelEl: 'Από κάτω', labelEn: 'Underside' },
 ];
 
-export const DEFAULT_CHAT_HAT_STYLE = 'drawn';
+export const DEFAULT_CHAT_HAT_STYLE = '01-plan';
 
 export function isCustomChatHat(value: unknown): value is ChatHatStyle {
   if (!value || typeof value !== 'object') return false;

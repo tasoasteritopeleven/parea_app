@@ -2,7 +2,6 @@ import React, { useState, useMemo } from 'react';
 import { History as HistoryIcon, MapPin, Calendar, Star, CheckCircle2, Search, TrendingUp, Users, Award } from 'lucide-react';
 import { useStore } from '../../store';
 import { useNavigate } from 'react-router-dom';
-import { parseISO } from 'date-fns';
 import { Card } from '../common/Card';
 import { EmptyState } from '../common/EmptyState';
 import { EventCardSkeleton } from '../common/Skeleton';
@@ -18,6 +17,7 @@ import { usePublishPageSnapshot } from '../../hooks/usePublishPageSnapshot';
 import { useCategoryLabel } from '../../hooks/useCategoryLabel';
 import { formatLocationArea, locationMatchesQuery } from '../../lib/eventDisplay';
 import { countNoun } from '../../lib/plural';
+import { attendedEvents } from '../../lib/attendedEvents';
 
 export default function HistoryPageContent() {
   const { t, language } = useLanguage();
@@ -31,20 +31,12 @@ export default function HistoryPageContent() {
   const feedbackSubmitted = useStore((s) => s.feedbackSubmitted);
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<'all' | 'reviewed' | 'pending'>('all');
+  const [listLimit, setListLimit] = useState(12);
 
-  const allPastEvents = useMemo(() => {
-    if (!currentUser) return [];
-    const userEventIds = new Set(
-      groups.filter((g) => g.members.includes(currentUser.id)).map((g) => g.eventId),
-    );
-    const now = new Date();
-    const list = events.filter((e) => {
-      const d = parseISO(e.date);
-      return userEventIds.has(e.id) && !isNaN(d.getTime()) && d < now;
-    });
-    list.sort((a, b) => parseISO(b.date).getTime() - parseISO(a.date).getTime());
-    return list;
-  }, [events, groups, currentUser]);
+  const allPastEvents = useMemo(
+    () => (currentUser ? attendedEvents(events, groups, currentUser.id) : []),
+    [events, groups, currentUser],
+  );
 
   const pastEvents = useMemo(() => {
     let list = allPastEvents;
@@ -168,7 +160,7 @@ export default function HistoryPageContent() {
       >
       {pastEvents.length > 0 ? (
         <div className="space-y-3">
-          {pastEvents.map((event) => (
+          {pastEvents.slice(0, listLimit).map((event) => (
             <Card
               key={event.id}
               className={cn("p-4 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-cyan-500", a.cardHover)}
@@ -206,7 +198,11 @@ export default function HistoryPageContent() {
                     {feedbackSubmitted[event.id] && (
                       <>
                         <span aria-hidden className="opacity-40">·</span>
-                        <span className="inline-flex items-center gap-0.5" aria-label={t('Αξιολόγηση', 'Rating')}>
+                        <span
+                          role="img"
+                          className="inline-flex items-center gap-0.5"
+                          aria-label={t(`Αξιολόγηση ${feedbackSubmitted[event.id].overallRating} από 5`, `Rated ${feedbackSubmitted[event.id].overallRating} of 5`)}
+                        >
                           {Array.from({ length: feedbackSubmitted[event.id].overallRating }).map((_, s) => (
                             <Star key={s} className="w-2.5 h-2.5 text-amber-500 fill-amber-500" aria-hidden />
                           ))}
@@ -229,6 +225,17 @@ export default function HistoryPageContent() {
               </div>
             </Card>
           ))}
+          {pastEvents.length > listLimit && (
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                onClick={() => setListLimit((n) => n + 12)}
+                className="min-h-8 rounded-full border border-border bg-surface-raised px-4 text-xs font-bold text-ink hover:border-border-strong"
+              >
+                {t(`Περισσότερες εκδηλώσεις (${pastEvents.length - listLimit})`, `More events (${pastEvents.length - listLimit})`)}
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <EmptyState

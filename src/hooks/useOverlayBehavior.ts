@@ -4,6 +4,12 @@ import { isTopOverlay, pushOverlay, removeOverlay } from '../lib/overlayStack';
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** Hidden/inert panes (e.g. the clipped Extended «Πριν πας» slide) stay out of the Tab trap. */
+export function isOverlayFocusable(el: HTMLElement, active: Element | null): boolean {
+  if (el.closest('[inert]')) return false;
+  return el.offsetParent !== null || el === active;
+}
+
 /**
  * Shared behavior for overlay primitives (Modal / BottomSheet):
  * - registers on the global overlay stack (top-only Escape & Tab handling)
@@ -43,7 +49,7 @@ export function useOverlayBehavior(
         if (!panel) return;
         const focusables = Array.from(
           panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+        ).filter((el) => isOverlayFocusable(el, document.activeElement));
         if (focusables.length === 0) {
           event.preventDefault();
           panel.focus({ preventScroll: true });

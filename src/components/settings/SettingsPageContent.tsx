@@ -1,9 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, Lock, Eye, Globe, CreditCard, LogOut, Smartphone, Download, Laptop, Info, Palette, LayoutGrid, Image as ImageIcon, Ban, Newspaper, Bot, MessageCircle } from 'lucide-react';
+import { Bell, Lock, Eye, Globe, CreditCard, LogOut, Smartphone, Download, Laptop, Info, Palette, LayoutGrid, Image as ImageIcon, Ban, Newspaper, Bot, MessageCircle, Search, CloudSun, Activity, Layers } from 'lucide-react';
+import { clearLoyaltyData } from '../../lib/loyaltyMetrics';
 import { useUIStore } from '../../store/uiStore';
 import { HomeHeroModeSetting } from './HomeHeroModeSetting';
+import { ConditionsCoverThemeSetting } from './ConditionsCoverThemeSetting';
+import { conditionsCoverThemeLabel } from '../../lib/conditionsCoverThemes';
 import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
 import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
+import { EventCard } from '../events/EventCard';
 import { CARD_IMAGE_DEPTH_LABELS } from '../../lib/discoverCardImagePreview';
 import { BuddySeekPrivacySettings } from '../buddySeek/BuddySeekPrivacySettings';
 import { ChatPrivacySettingsPanel } from '../chat/ChatPrivacySettingsPanel';
@@ -70,16 +74,26 @@ export default function SettingsPageContent() {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showThemePicker, setShowThemePicker] = useState(false);
   const [showHomeLayout, setShowHomeLayout] = useState(false);
+  const [showCoverTheme, setShowCoverTheme] = useState(false);
   const [showCardImage, setShowCardImage] = useState(false);
   const cardImage = useDiscoverCardImageDepth();
+  const cardConditions = useUIStore((st) => st.cardConditions);
+  const setCardConditions = useUIStore((st) => st.setCardConditions);
+  const previewEvent = useStore((state) => state.events.find((e) => Boolean(e.imageUrl)) ?? state.events[0]);
   const [showAvailability, setShowAvailability] = useState(false);
   const [showBlockedUsers, setShowBlockedUsers] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [settingsSearch, setSettingsSearch] = useState('');
   const homeHeroMode = useStore((s) => s.homeHeroMode);
+  const conditionsCoverTheme = useStore((s) => s.conditionsCoverTheme);
   const aiHintsHidden = useUIStore((s) => s.aiHintsHidden);
   const setAiHintsHidden = useUIStore((s) => s.setAiHintsHidden);
+  const metricsOptOut = useUIStore((s) => s.metricsOptOut);
+  const setMetricsOptOut = useUIStore((s) => s.setMetricsOptOut);
+  const privacySignal = typeof navigator !== 'undefined' && ((navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true || navigator.doNotTrack === '1');
   const themePanelRef = useRef<HTMLDivElement>(null);
   const homeLayoutPanelRef = useRef<HTMLDivElement>(null);
+  const coverThemePanelRef = useRef<HTMLDivElement>(null);
   const availabilityPanelRef = useRef<HTMLDivElement>(null);
   const buddySeekSectionRef = useRef<HTMLDivElement>(null);
   const chatPrivacySectionRef = useRef<HTMLDivElement>(null);
@@ -97,6 +111,10 @@ export default function SettingsPageContent() {
     if (!showHomeLayout) return;
     homeLayoutPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [showHomeLayout]);
+  useEffect(() => {
+    if (!showCoverTheme) return;
+    coverThemePanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [showCoverTheme]);
 
   // Deep-links: ?availability=1 / ?section=buddy-seek / ?section=chat / ?section=chat-icon
   useEffect(() => {
@@ -233,7 +251,20 @@ export default function SettingsPageContent() {
         },
         { icon: Palette, label: t('Εμφάνιση & θέμα', 'Appearance & Theme'), value: language === 'el' ? THEME_LABELS[theme as ThemeId]?.el : THEME_LABELS[theme as ThemeId]?.en, onClick: () => setShowThemePicker(!showThemePicker) },
         { icon: LayoutGrid, label: t('Προβολή αρχικής', 'Home layout'), value: homeHeroMode === 'light' ? t('Σύντομο', 'Compact') : homeHeroMode === 'rich' ? t('Πλήρες', 'Full') : t('Ισορροπημένο', 'Balanced'), onClick: () => setShowHomeLayout(!showHomeLayout) },
+        { icon: Layers, label: t('Εξώφυλλο greeting / Πριν πας', 'Greeting / Before you go cover'), value: t(...conditionsCoverThemeLabel(conditionsCoverTheme)), onClick: () => setShowCoverTheme(!showCoverTheme) },
         { icon: ImageIcon, label: t('Εικόνα κάρτας εκδήλωσης', 'Event card photo'), value: t(...CARD_IMAGE_DEPTH_LABELS[cardImage.depth]), onClick: () => setShowCardImage(!showCardImage) },
+        {
+          icon: CloudSun,
+          label: t('«Πριν πας» στις κάρτες', '“Before you go” on cards'),
+          value:
+            cardConditions === 'always'
+              ? t('Σε κάθε εκδήλωση', 'On every event')
+              : cardConditions === 'off'
+                ? t('Κρυφό', 'Hidden')
+                : t('Όταν υπάρχει πρόγνωση', 'When there is a forecast'),
+          // One tap moves to the next choice, like Language.
+          onClick: () => setCardConditions(cardConditions === 'forecast' ? 'always' : cardConditions === 'always' ? 'off' : 'forecast'),
+        },
         {
           icon: MessageCircle,
           label: t('Εικονίδιο συνομιλιών', 'Chat icon'),
@@ -249,6 +280,30 @@ export default function SettingsPageContent() {
           onClick: () => {
             setAiHintsHidden(!aiHintsHidden);
             toast.message(aiHintsHidden ? t('Οι προτάσεις AI εμφανίζονται ξανά', 'AI suggestions are shown again') : t('Οι προτάσεις AI κρύφτηκαν', 'AI suggestions hidden'));
+          },
+        },
+        {
+          // Φ29 — anonymous counters only (no id, no pages, no names): see src/lib/loyaltyCore.ts.
+          icon: Activity,
+          label: t('Ανώνυμα στατιστικά επιστροφής', 'Anonymous return statistics'),
+          value: privacySignal
+            ? t('Ανενεργά (ο browser ζητά απόρρητο)', 'Off (your browser asks for privacy)')
+            : metricsOptOut
+              ? t('Ανενεργά', 'Off')
+              : t('Ενεργά — χωρίς αναγνωριστικό', 'On — no identifier'),
+          onClick: () => {
+            if (privacySignal) {
+              toast.message(t('Ο browser σου στέλνει σήμα απορρήτου (GPC/DNT): δεν στέλνουμε τίποτα.', 'Your browser sends a privacy signal (GPC/DNT): we send nothing.'));
+              return;
+            }
+            const next = !metricsOptOut;
+            setMetricsOptOut(next);
+            if (next) clearLoyaltyData();
+            toast.message(
+              next
+                ? t('Δεν στέλνεται πια τίποτα — και σβήστηκε ό,τι κρατούσε η συσκευή.', 'Nothing is sent any more — and what this device kept was erased.')
+                : t('Στέλνονται μόνο: ενεργή μέρα, εβδομάδα πρώτης χρήσης και πλήθος βασικών ενεργειών. Κανένα όνομα ή αναγνωριστικό.', 'Only sent: active day, first-use week and counts of key actions. No name or identifier.'),
+            );
           },
         },
         {
@@ -308,15 +363,34 @@ export default function SettingsPageContent() {
         <h1 className={cn(APP_TYPO.pageTitle, a.head)}>{t('Ρυθμίσεις & απόρρητο', 'Settings & Privacy')}</h1>
       </div>
 
-      {sections.map((section, idx) => (
+      <div className="relative">
+        <Search className={cn('absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none', a.muted)} aria-hidden />
+        <input
+          type="search"
+          value={settingsSearch}
+          onChange={(e) => setSettingsSearch(e.target.value)}
+          placeholder={t('Αναζήτηση ρύθμισης…', 'Search settings…')}
+          aria-label={t('Αναζήτηση ρύθμισης', 'Search settings')}
+          className={cn('search-control w-full h-9 pl-9 pr-3 rounded-2xl focus:outline-none focus:ring-2 focus:ring-brand/40', a.inputBg)}
+        />
+      </div>
+
+      {sections.map((section, idx) => {
+        const items = settingsSearch.trim()
+          ? section.items.filter((item) =>
+              item.label.toLowerCase().includes(settingsSearch.trim().toLowerCase()),
+            )
+          : section.items;
+        if (items.length === 0) return null;
+        return (
         <div key={idx} className="space-y-3">
           <h2 className={cn("text-xs font-bold tracking-wider mb-3", a.sectionHead)}>{section.title}</h2>
           <Card className={a.divider}>
             <div className={cn("divide-y", a.divider)}>
-              {section.items.map((item, i) => {
+              {items.map((item, i) => {
                 const Icon = item.icon;
                 return (
-                  <div key={i} {...(item.onClick ? pressable<HTMLDivElement>(() => item.onClick!()) : {})} className={cn("flex items-center justify-between p-4 transition-colors", item.onClick ? cn("cursor-pointer", a.itemHover) : '')}>
+                  <div key={i} {...(item.onClick ? pressable<HTMLDivElement>(() => item.onClick!()) : {})} className={cn("flex items-center justify-between p-4 transition-colors", cn("cursor-pointer", a.itemHover))}>
                     <div className="flex items-center gap-3">
                       <Icon className={cn("w-4 h-4", a.muted)} />
                       <span className={cn("text-sm font-medium", a.head)}>{item.label}</span>
@@ -345,11 +419,28 @@ export default function SettingsPageContent() {
               </Card>
             </div>
           )}
+          {idx === 0 && showCoverTheme && (
+            <div ref={coverThemePanelRef} className="scroll-mt-24">
+              <Card className="p-5">
+                <h3 className={cn("font-bold text-sm mb-3", a.head)}>{t('Εξώφυλλο greeting / Πριν πας', 'Greeting / Before you go cover')}</h3>
+                <ConditionsCoverThemeSetting />
+              </Card>
+            </div>
+          )}
           {idx === 0 && showCardImage && (
             <div className="scroll-mt-24">
               <Card className="p-5">
                 <h3 className={cn("font-bold text-sm mb-3", a.head)}>{t('Εικόνα κάρτας εκδήλωσης', 'Event card photo')}</h3>
                 <DiscoverCardImagePicker expanded depth={cardImage.depth} options={cardImage.options} onChange={cardImage.setDepth} />
+                {/* One place for this choice: a real card shows the result while you pick. */}
+                {previewEvent && (
+                  <div className="mt-3 max-w-sm" data-card-image-preview="" aria-label={t('Προεπισκόπηση κάρτας', 'Card preview')} role="group">
+                    <p className={cn('mb-2 text-xs font-bold', a.sub)}>{t('Προεπισκόπηση', 'Preview')}</p>
+                    <div inert className="pointer-events-none">
+                      <EventCard event={previewEvent} imageDepth={cardImage.depth} />
+                    </div>
+                  </div>
+                )}
               </Card>
             </div>
           )}
@@ -361,7 +452,8 @@ export default function SettingsPageContent() {
             </div>
           )}
         </div>
-      ))}
+        );
+      })}
 
       <div ref={buddySeekSectionRef}>
         <BuddySeekPrivacySettings />
@@ -636,7 +728,7 @@ export default function SettingsPageContent() {
                 <Laptop className={cn("w-4 h-4", a.muted)} />
                 <div>
                   <span className={cn("text-sm font-medium", a.head)}>{t('Chrome • Windows (demo)', 'Chrome • Windows (demo)')}</span>
-                  <p className={cn("text-xs font-medium", a.muted)}>{t('Αθήνα, GR', 'Athens, GR')} • 2h {t('πριν', 'ago')}</p>
+                  <p className={cn("text-xs font-medium", a.muted)}>{t('Αθήνα · πριν από 2 ώρες', 'Athens, GR • 2h ago')}</p>
                 </div>
               </div>
               <button

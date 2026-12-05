@@ -21,6 +21,7 @@ import type {
   InviteResponse,
   PlanInvite,
   SeeAgainPick,
+  TicketReservation,
   Strike,
   StrikeKind,
   VibeProfile,
@@ -35,6 +36,23 @@ import { MINI_OUTING_COVERS } from '../lib/eventCover';
 import { placeForArea } from '../lib/miniOutings';
 import { mockPlanInvites, mockSeeAgainPicks, mockStrikes } from '../data/mockOutings';
 import { fetchInviteResponses, newHostKey, newInviteId, publishInvite } from '../services/invitesApi';
+import { fetchSeeAgainMatches, submitSeeAgainPicks } from '../services/seeAgainApi';
+import { ensureGroupRoom, readGroupRoom, syncGroupAdmission } from '../services/chatRoomsApi';
+import {
+  cancelGroupHold,
+  cancelVenueHold,
+  createVenueHold,
+  linkHoldToGroup,
+  payHoldByHostKey,
+  payHoldShare,
+  readHoldAsHost,
+  readHoldAsMember,
+  type MemberHoldViewDto,
+} from '../services/ticketHoldsApi';
+import { countAction } from '../lib/loyaltyMetrics';
+import { matchKey, mutualAmong, type SeeAgainMatch } from '../lib/seeAgainCore';
+import { decodeReplyFragment, inviteShareUrl, newReplyToken, type InviteCard, type InviteReply } from '../lib/inviteCard';
+import { withoutMemberVote } from '../lib/dateAcceptance';
 
 /** Check-in opens 2 h before the start and closes 6 h after it (demo mode: always open). */
 export const CHECKIN_OPENS_BEFORE_MS = 2 * 3_600_000;
@@ -81,7 +99,10 @@ export interface OutingsSlice {
   followedOrganizerIds: string[];
   /** «Ενημέρωσέ με» for Gov.gr Wallet — interest only, nothing else is stored. */
   govWalletInterest: boolean;
-  /** «Ξανά μαζί» marks: mine plus (in the demo) other devices' — never shown unless mutual. */
+  /**
+   * «Ξανά μαζί» marks. With a server: mine only (the server keeps everyone's
+   * and returns matches). In the demo: mine plus seeded marks of others.
+   */
   seeAgainPicks: SeeAgainPick[];
 
   canJoinGroup: (groupId: string) => JoinGate;
@@ -100,14 +121,33 @@ export interface OutingsSlice {
   createPlanInvite: (groupId: string, coverId?: string) => string | null;
   setPlanInviteCover: (inviteId: string, coverId: string) => void;
   respondToPlanInvite: (inviteId: string, name: string, status: InviteResponse['status']) => InviteResponse | null;
+  /** Φ29 — the public card for this invite (area only, counts only), or null. */
+  planInviteCard: (inviteId: string) => InviteCard | null;
+  /** Φ29 — the link to share: it carries the card, so it opens on any device. */
+  planInviteLink: (inviteId: string, origin: string) => string;
   /** Φ28 — publish the invite card to the server so the link opens on other devices. */
   syncPlanInvite: (inviteId: string) => Promise<boolean>;
+  /**
+   * Φ29 — a guest's answer that came back as a reply link (no server). Counts
+   * only on the inviting device and only with the invite's reply token.
+   */
+  receiveInviteReply: (inviteId: string, hash: string) => InviteReplyOutcome;
   /** Φ28 — fetch answers given on other devices (host only). Returns how many were new or changed. */
   pullInviteResponses: (inviteId: string) => Promise<number>;
   setPreMeet: (groupId: string, venueId: string | null, minutesBefore?: number) => void;
   reserveGroupTickets: (groupId: string) => boolean;
-  payTicketShare: (groupId: string) => void;
-  cancelGroupTickets: (groupId: string) => void;
+  /**
+   * Φ29 — ask the venue itself to hold seats, through a link it confirms
+   * (needs the app's server). False when there is no server: the caller then
+   * falls back to the demo hold.
+   */
+  requestVenueHold: (groupId: string) => Promise<'created' | 'offline' | 'denied' | 'conflict' | 'error'>;
+  /** Φ29 — the venue's answer, if it came (host's device). */
+  pullVenueHold: (groupId: string) => Promise<'pending' | 'confirmed' | 'declined' | 'cancelled' | null>;
+  /** Φ29 — the link the host sends to the venue's box office. */
+  venueHoldLink: (groupId: string, origin: string) => string | null;
+  payTicketShare: (groupId: string) => Promise<boolean>;
+  cancelGroupTickets: (groupId: string) => Promise<boolean>;
   toggleFollowOrganizer: (organizerId: string) => void;
   createMiniOuting: (input: MiniOutingInput) => string | null;
   completeSelfieCheck: () => void;
@@ -117,10 +157,34 @@ export interface OutingsSlice {
   /** My marks for this outing (private). */
   mySeeAgainPicks: (eventId: string) => string[];
   /**
-   * Save my private «Ξανά μαζί» marks for an outing. Returns the people who
-   * also marked me (mutual); strangers who match become Nakamas — both chose it.
+   * Save my private «Ξανά μαζί» marks for an outing. The server decides who
+   * matched (nobody's marks ever reach another device); without a server the
+   * demo matches on this device. Strangers who match become Nakamas — both
+   * chose it.
    */
-  pickSeeAgain: (eventId: string, userIds: string[]) => { mutual: string[]; connected: string[] };
+  pickSeeAgain: (eventId: string, userIds: string[]) => Promise<SeeAgainResult>;
+  /** Matches already announced (match keys), so each is told once. */
+  seeAgainAnnounced: string[];
+  /**
+   * Apply matches learned from the server (or the demo): connect, settle
+   * pending requests, notify once. Returns the people newly connected.
+   */
+  applySeeAgainMatches: (matches: SeeAgainMatch[]) => string[];
+  /** Ask the server for matches made on other devices (e.g. they answered later). */
+  syncSeeAgainMatches: () => Promise<number>;
+}
+
+export interface InviteReplyOutcome {
+  result: 'recorded' | 'updated' | 'not_here' | 'invalid' | 'closed';
+  reply?: InviteReply;
+  groupId?: string;
+}
+
+export interface SeeAgainResult {
+  mutual: string[];
+  connected: string[];
+  /** 'server': matched for real across devices; 'device': this device only (no API). */
+  where: 'server' | 'device';
 }
 
 /** The parts of the main store this slice reads and writes. */
@@ -147,6 +211,7 @@ export function outingsSeedData() {
     followedOrganizerIds: [] as string[],
     govWalletInterest: false,
     seeAgainPicks: mockSeeAgainPicks.map((p) => ({ ...p })),
+    seeAgainAnnounced: [] as string[],
   };
 }
 
@@ -154,7 +219,7 @@ const now = () => Date.now();
 const newId = (prefix: string) => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /** Change one person everywhere they live (users list + signed-in copy). */
-export function patchPerson(state: Pick<Host, 'users' | 'currentUser'>, userId: string, patch: (u: User) => Partial<User>) {
+export function patchPerson(state: { users: User[]; currentUser: User | null }, userId: string, patch: (u: User) => Partial<User>) {
   const users = state.users.map((u) => (u.id === userId ? { ...u, ...patch(u) } : u));
   const currentUser =
     state.currentUser && state.currentUser.id === userId ? { ...state.currentUser, ...patch(state.currentUser) } : state.currentUser;
@@ -183,6 +248,73 @@ const MINI_DEFAULTS: Record<MiniOutingKind, { category: string; el: string; dura
   run: { category: 'Sports', el: 'Τρέξιμο', duration: '1h' },
   drink: { category: 'Food & Drink', el: 'Ένα ποτό', duration: '1h 30m' },
 };
+
+/** Replace the host's displayed roster with the server's, without changing seats on an uncreated hold. */
+export function applyAuthoritativeGroupMembers<T extends { id: string; members: string[] }>(
+  groups: T[],
+  groupId: string,
+  members: string[],
+): T[] {
+  return groups.map((g) => (g.id === groupId ? { ...g, members: [...members] } : g));
+}
+
+/**
+ * Apply a hold-conflict roster unless it is an incomplete new room (host-only
+ * after create). A verified one-person roster — room already existed, remaining
+ * member is the host — is a real last-guest leave and must update seats.
+ */
+export function shouldApplyHoldRoster(
+  localMembers: readonly string[],
+  serverMembers: readonly string[],
+  opts?: { roomExisted?: boolean; hostId?: string | null },
+): boolean {
+  if (!serverMembers.length) return false;
+  const remaining = [...new Set(serverMembers)];
+  if (localMembers.length > 1 && remaining.length === 1) {
+    const only = remaining[0];
+    return Boolean(opts?.roomExisted && opts.hostId && only === opts.hostId && localMembers.includes(only));
+  }
+  return true;
+}
+
+/** Keep host/venue secrets only when they belong to this hold, not a replacement. */
+export function venueSecretsForHold(
+  existing: TicketReservation | undefined,
+  holdId: string,
+): { hostKey?: string; venueKey?: string } {
+  const venue = existing?.venue;
+  if (!venue || venue.holdId !== holdId) return {};
+  return { hostKey: venue.hostKey, venueKey: venue.venueKey };
+}
+
+function ticketsFromMemberHold(group: Group, hold: MemberHoldViewDto): TicketReservation {
+  const existing = group.tickets;
+  const secrets = venueSecretsForHold(existing, hold.id);
+  const status: TicketReservation['status'] =
+    hold.status === 'pending'
+      ? 'awaiting_venue'
+      : hold.status === 'confirmed'
+        ? 'awaiting_payments'
+        : hold.status === 'declined'
+          ? 'declined'
+          : 'cancelled';
+  const next: TicketReservation = {
+    id: hold.id,
+    provider: 'venue',
+    status,
+    unitPrice: hold.unitPrice,
+    createdAt: existing?.id === hold.id ? existing.createdAt : new Date().toISOString(),
+    payments: hold.payments,
+    venue: {
+      holdId: hold.id,
+      ...(secrets.hostKey ? { hostKey: secrets.hostKey } : {}),
+      ...(secrets.venueKey ? { venueKey: secrets.venueKey } : {}),
+      note: hold.note || undefined,
+      decidedAt: hold.decidedAt ?? undefined,
+    },
+  };
+  return settleReservation(next);
+}
 
 export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
   const notifyMe = (
@@ -313,6 +445,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
           return { ...g, checkIns };
         }),
       }));
+      countAction('checked_in');
       return { ok: true, userId, el: `Καλώς ήρθες, ${firstName}!`, en: `Welcome, ${firstName}!` };
     },
 
@@ -482,8 +615,10 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         createdAt: new Date().toISOString(),
         responses: [],
         hostKey: newHostKey(),
+        replyToken: newReplyToken(),
       };
       set((st) => ({ planInvites: [...st.planInvites, invite] }));
+      countAction('invite_created');
       return invite.id;
     },
 
@@ -524,44 +659,72 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       return response;
     },
 
+    planInviteCard: (inviteId) => {
+      const s = get();
+      const invite = s.planInvites.find((i) => i.id === inviteId);
+      const group = invite && s.groups.find((g) => g.id === invite.groupId);
+      const event = invite && s.events.find((e) => e.id === invite.eventId);
+      if (!invite || !group || !event) return null;
+      const host = s.users.find((u) => u.id === invite.hostId) ?? (s.currentUser?.id === invite.hostId ? s.currentUser : null);
+      return {
+        eventId: event.id,
+        eventTitle: event.title,
+        date: event.date,
+        time: event.time,
+        // The area only — never the exact spot or the meeting point.
+        area: event.locationArea,
+        category: event.category,
+        coverId: invite.coverId,
+        hostFirstName: (host?.name ?? '').split(' ')[0],
+        members: group.members.length,
+        targetSize: group.targetSize,
+        closed: group.status === 'cancelled' || group.status === 'completed' || event.status === 'cancelled' || Boolean(group.checkInClosedAt),
+      };
+    },
+
+    planInviteLink: (inviteId, origin) => {
+      const invite = get().planInvites.find((i) => i.id === inviteId);
+      return inviteShareUrl(origin, inviteId, get().planInviteCard(inviteId), invite?.replyToken);
+    },
+
     syncPlanInvite: async (inviteId) => {
       const s = get();
       const me = s.currentUser;
       let invite = s.planInvites.find((i) => i.id === inviteId);
       if (!me || !invite || invite.hostId !== me.id) return false;
-      const group = s.groups.find((g) => g.id === invite!.groupId);
-      const event = s.events.find((e) => e.id === invite!.eventId);
-      if (!group || !event) return false;
-      if (!invite.hostKey) {
-        // Invites made before Φ28 (and the demo seed) get their key on first sync.
-        const hostKey = newHostKey();
-        set((st) => ({ planInvites: st.planInvites.map((i) => (i.id === inviteId ? { ...i, hostKey } : i)) }));
-        invite = { ...invite, hostKey };
+      if (!invite.hostKey || !invite.replyToken) {
+        // Invites made before Φ28/Φ29 (and the demo seed) get their keys on first sync.
+        const hostKey = invite.hostKey ?? newHostKey();
+        const replyToken = invite.replyToken ?? newReplyToken();
+        set((st) => ({ planInvites: st.planInvites.map((i) => (i.id === inviteId ? { ...i, hostKey, replyToken } : i)) }));
+        invite = { ...invite, hostKey, replyToken };
       }
-      const ok = await publishInvite(
-        invite.id,
-        {
-          eventId: event.id,
-          eventTitle: event.title,
-          date: event.date,
-          time: event.time,
-          // The area only — never the exact spot or the meeting point.
-          area: event.locationArea,
-          category: event.category,
-          coverId: invite.coverId,
-          hostFirstName: me.name.split(' ')[0],
-          members: group.members.length,
-          targetSize: group.targetSize,
-          closed: group.status === 'cancelled' || group.status === 'completed' || event.status === 'cancelled' || Boolean(group.checkInClosedAt),
-        },
-        invite.hostKey!,
-      );
+      const card = get().planInviteCard(inviteId);
+      if (!card) return false;
+      const ok = await publishInvite(invite.id, card, invite.hostKey!);
       // A failed attempt changes nothing: an invite published earlier is still on the server.
       if (ok) {
         const remoteSyncedAt = new Date().toISOString();
         set((st) => ({ planInvites: st.planInvites.map((i) => (i.id === inviteId ? { ...i, remoteSyncedAt } : i)) }));
       }
       return ok;
+    },
+
+    receiveInviteReply: (inviteId, hash) => {
+      const decoded = decodeReplyFragment(hash);
+      if (!decoded) return { result: 'invalid' };
+      const s = get();
+      const invite = s.planInvites.find((i) => i.id === inviteId);
+      // Only the inviting device holds the invite (and its token).
+      if (!invite || !s.currentUser || invite.hostId !== s.currentUser.id) return { result: 'not_here', reply: decoded.reply };
+      if (!invite.replyToken || invite.replyToken !== decoded.replyToken) return { result: 'invalid' };
+      const card = get().planInviteCard(inviteId);
+      if (card?.closed) return { result: 'closed', reply: decoded.reply, groupId: invite.groupId };
+      const existed = invite.responses.some((r) => r.name.toLocaleLowerCase('el') === decoded.reply.name.toLocaleLowerCase('el'));
+      const saved = get().respondToPlanInvite(inviteId, decoded.reply.name, decoded.reply.status);
+      if (!saved) return { result: 'invalid' };
+      if (!existed) countAction('invite_answered');
+      return { result: existed ? 'updated' : 'recorded', reply: decoded.reply, groupId: invite.groupId };
     },
 
     pullInviteResponses: async (inviteId) => {
@@ -579,6 +742,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         return !mine || (mine.status !== r.status && mine.at < r.at);
       });
       if (changed.length === 0) return 0;
+      for (const r of changed) if (!current.responses.some((x) => key(x.name) === key(r.name))) countAction('invite_answered');
       set((st) => ({
         planInvites: st.planInvites.map((i) => {
           if (i.id !== inviteId) return i;
@@ -629,7 +793,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       const group = s.groups.find((g) => g.id === groupId);
       const event = group ? s.events.find((e) => e.id === group.eventId) : undefined;
       if (!me || !group || !event || !isDoorPerson(group, me.id) || !event.isPaid) return false;
-      if (group.tickets && group.tickets.status !== 'cancelled') return false;
+      if (group.tickets && group.tickets.status !== 'cancelled' && group.tickets.status !== 'declined') return false;
       const pct = group.discountUnlocked && event.groupDiscount ? event.groupDiscount.percentage : 0;
       const unitPrice = Math.round(event.price * (1 - pct / 100) * 100) / 100;
       const tickets = activeTicketPartner().reserve({ groupId, eventId: event.id, memberIds: group.members, unitPrice });
@@ -646,22 +810,168 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       return true;
     },
 
-    payTicketShare: (groupId) => {
+    requestVenueHold: async (groupId) => {
+      const s = get();
+      const me = s.currentUser;
+      const group = s.groups.find((g) => g.id === groupId);
+      const event = group ? s.events.find((e) => e.id === group.eventId) : undefined;
+      if (!me || !group || !event || !isDoorPerson(group, me.id) || !event.isPaid) return 'error';
+      if (group.tickets && group.tickets.status !== 'cancelled' && group.tickets.status !== 'declined') return 'error';
+      const pct = group.discountUnlocked && event.groupDiscount ? event.groupDiscount.percentage : 0;
+      const unitPrice = Math.round(event.price * (1 - pct / 100) * 100) / 100;
+      const hostKey = newHostKey();
+      const admission = await syncGroupAdmission(groupId, me.id, group.members);
+      const created = await createVenueHold(
+        {
+          eventTitle: event.title,
+          date: event.date,
+          time: event.time,
+          area: event.locationArea,
+          seats: group.members.length,
+          unitPrice,
+          hostFirstName: me.name.split(' ')[0],
+        },
+        hostKey,
+        { groupId, me: me.id },
+      );
+      if (created.ok === false) {
+        if (created.reason === 'conflict') {
+          let members = created.members;
+          if (!members.length) {
+            const room = await readGroupRoom(groupId, me.id);
+            members = room?.members ?? [];
+          }
+          if (
+            shouldApplyHoldRoster(group.members, members, {
+              roomExisted: admission === 'exists',
+              hostId: group.hostId,
+            })
+          ) {
+            set((st) => ({ groups: applyAuthoritativeGroupMembers(st.groups, groupId, members) }));
+          }
+        }
+        return created.reason;
+      }
+      const tickets: TicketReservation = {
+        id: created.id,
+        provider: 'venue',
+        status: 'awaiting_venue',
+        unitPrice,
+        createdAt: new Date().toISOString(),
+        payments: Object.fromEntries(group.members.map((id) => [id, 'pending' as const])),
+        venue: { holdId: created.id, hostKey, venueKey: created.venueKey },
+      };
+      set((st) => ({ groups: st.groups.map((g) => (g.id === groupId ? { ...g, tickets } : g)) }));
+      countAction('venue_hold_requested');
+      return 'created';
+    },
+
+    pullVenueHold: async (groupId) => {
+      const s = get();
+      const me = s.currentUser;
+      const group = s.groups.find((g) => g.id === groupId);
+      if (!me || !group || !group.members.includes(me.id)) return null;
+
+      const apply = (tickets: TicketReservation, from: 'pending' | 'confirmed' | 'declined' | 'cancelled') => {
+        const before = group.tickets?.status;
+        set((st) => ({
+          groups: st.groups.map((g) => (g.id === groupId ? { ...g, tickets } : g)),
+        }));
+        const note = tickets.venue?.note ? ` «${tickets.venue.note}»` : '';
+        if (from === 'confirmed' && before !== 'awaiting_payments' && before !== 'issued') {
+          notifyMe(
+            'group',
+            `Ο χώρος επιβεβαίωσε τις θέσεις της ομάδας.${note} Σημείωσε στη «Βραδιά μας» όταν πληρώσεις.`,
+            `The venue confirmed the group's seats.${note} Mark it on «Our night» when you pay.`,
+            { groupId, eventId: group.eventId, forUserId: me.id },
+          );
+        } else if (from === 'declined' && before !== 'declined') {
+          notifyMe(
+            'group',
+            `Ο χώρος δεν μπορεί να κρατήσει θέσεις.${note} Μπορείς να ζητήσεις ξανά.`,
+            `The venue cannot hold seats.${note} You can ask again.`,
+            { groupId, eventId: group.eventId, forUserId: me.id },
+          );
+        } else if (from === 'cancelled' && before && before !== 'cancelled') {
+          notifyMe(
+            'group',
+            'Η κράτηση εισιτηρίων ακυρώθηκε — δες λεπτομέρειες στη «Βραδιά μας».',
+            'The ticket hold was cancelled — see details on «Our night».',
+            { groupId, eventId: group.eventId, forUserId: me.id },
+          );
+        }
+        return from;
+      };
+
+      const memberHold = await readHoldAsMember(groupId, me.id);
+      if (memberHold) {
+        return apply(ticketsFromMemberHold(group, memberHold), memberHold.status);
+      }
+
+      const venue = group.tickets?.venue;
+      if (!group.tickets || !venue?.hostKey || group.tickets.status !== 'awaiting_venue') return null;
+      const hold = await readHoldAsHost(venue.holdId, venue.hostKey);
+      if (!hold || hold.status === 'pending' || hold.status === 'cancelled') return hold?.status === 'pending' ? 'pending' : null;
+      const confirmed = hold.status === 'confirmed';
+      const tickets: TicketReservation = {
+        ...group.tickets,
+        status: confirmed ? 'awaiting_payments' : 'declined',
+        venue: { ...venue, note: hold.note || undefined, decidedAt: hold.decidedAt ?? undefined },
+      };
+      return apply(tickets, confirmed ? 'confirmed' : 'declined');
+    },
+
+    venueHoldLink: (groupId, origin) => {
+      const venue = get().groups.find((g) => g.id === groupId)?.tickets?.venue;
+      return venue?.venueKey ? `${origin}/venue/${venue.holdId}#k=${encodeURIComponent(venue.venueKey)}` : null;
+    },
+
+    payTicketShare: async (groupId) => {
       const me = get().currentUser;
-      if (!me) return;
+      if (!me) return false;
       const before = get().groups.find((g) => g.id === groupId);
-      set((st) => ({
-        groups: st.groups.map((g) => {
-          if (g.id !== groupId || !g.tickets || g.tickets.status !== 'awaiting_payments' || !(me.id in g.tickets.payments)) return g;
-          return { ...g, tickets: settleReservation({ ...g.tickets, payments: { ...g.tickets.payments, [me.id]: 'paid' } }) };
-        }),
-      }));
+      if (!before?.tickets || before.tickets.status !== 'awaiting_payments' || !(me.id in before.tickets.payments)) return false;
+
+      if (before.tickets.provider === 'venue') {
+        const holdId = before.tickets.venue?.holdId ?? before.tickets.id;
+        const hostKey = before.tickets.venue?.hostKey;
+        let paid = await payHoldShare(groupId, me.id, holdId);
+        if (paid === 'mismatch') {
+          await get().pullVenueHold(groupId);
+          return false;
+        }
+        if ((paid === 'error' || paid === 'unavailable') && hostKey) {
+          const linked = await linkHoldToGroup(holdId, hostKey, groupId, me.id);
+          if (linked !== 'unavailable' && linked !== 'error') paid = await payHoldShare(groupId, me.id, holdId);
+          else if (linked === 'error') {
+            const legacy = await payHoldByHostKey(holdId, hostKey, me.id);
+            if (legacy === 'unavailable' || legacy === false) return false;
+            set((st) => ({
+              groups: st.groups.map((g) => {
+                if (g.id !== groupId || !g.tickets || g.tickets.status !== 'awaiting_payments') return g;
+                return { ...g, tickets: settleReservation({ ...g.tickets, payments: { ...g.tickets.payments, [me.id]: 'paid' } }) };
+              }),
+            }));
+            paid = null;
+          } else return false;
+        }
+        if (paid === 'unavailable' || paid === 'error') return false;
+        if (paid && typeof paid !== 'string') {
+          set((st) => ({
+            groups: st.groups.map((g) => (g.id === groupId ? { ...g, tickets: ticketsFromMemberHold(g, paid) } : g)),
+          }));
+        }
+      } else {
+        set((st) => ({
+          groups: st.groups.map((g) => {
+            if (g.id !== groupId || !g.tickets || g.tickets.status !== 'awaiting_payments' || !(me.id in g.tickets.payments)) return g;
+            return { ...g, tickets: settleReservation({ ...g.tickets, payments: { ...g.tickets.payments, [me.id]: 'paid' } }) };
+          }),
+        }));
+      }
+
       const after = get().groups.find((g) => g.id === groupId);
-      if (
-        before?.tickets?.status === 'awaiting_payments' &&
-        after?.tickets?.status === 'issued' &&
-        after.members.length
-      ) {
+      if (before.tickets.status === 'awaiting_payments' && after?.tickets?.status === 'issued' && after.members.length) {
         for (const uid of after.members) {
           notifyMe(
             'group',
@@ -671,27 +981,41 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
           );
         }
       } else if (
-        before?.tickets?.status === 'awaiting_payments' &&
+        before.tickets.status === 'awaiting_payments' &&
         after?.tickets?.status === 'awaiting_payments' &&
         after.hostId &&
         after.hostId !== me.id
       ) {
-        const paid = Object.values(after.tickets.payments).filter((p) => p === 'paid').length;
+        const paidCount = Object.values(after.tickets.payments).filter((p) => p === 'paid').length;
         const total = Object.keys(after.tickets.payments).length;
         const payer = me.name.split(' ')[0] || 'Nakamas';
         notifyMe(
           'group',
-          `Ο/Η ${payer} πλήρωσε το μερίδιό του (${paid}/${total}) — δες τη «Βραδιά μας».`,
-          `${payer} paid their share (${paid}/${total}) — see «Our night».`,
+          `Ο/Η ${payer} πλήρωσε το μερίδιό του (${paidCount}/${total}) — δες τη «Βραδιά μας».`,
+          `${payer} paid their share (${paidCount}/${total}) — see «Our night».`,
           { groupId, eventId: after.eventId, forUserId: after.hostId },
         );
       }
+      return after?.tickets?.payments[me.id] === 'paid';
     },
 
-    cancelGroupTickets: (groupId) => {
+    cancelGroupTickets: async (groupId) => {
       const s = get();
+      const me = s.currentUser;
       const group = s.groups.find((g) => g.id === groupId);
-      if (!group?.tickets || !isDoorPerson(group, s.currentUser?.id) || group.tickets.status === 'issued') return;
+      if (!group?.tickets || !isDoorPerson(group, me?.id) || group.tickets.status === 'issued') return false;
+      const venue = group.tickets.venue;
+      if (venue) {
+        const byKey = venue.hostKey ? await cancelVenueHold(venue.holdId, venue.hostKey) : null;
+        if (byKey !== true) {
+          const byHost = me ? await cancelGroupHold(groupId, me.id, venue.holdId) : 'error';
+          if (byHost === 'mismatch') {
+            await get().pullVenueHold(groupId);
+            return false;
+          }
+          if (byHost !== 'ok') return false;
+        }
+      }
       set((st) => ({
         groups: st.groups.map((g) => (g.id === groupId && g.tickets ? { ...g, tickets: { ...g.tickets, status: 'cancelled' } } : g)),
       }));
@@ -703,6 +1027,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
           { groupId, eventId: group.eventId, forUserId: uid },
         );
       }
+      return true;
     },
 
     toggleFollowOrganizer: (organizerId) => {
@@ -778,6 +1103,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         chatId: `chat_${groupId}`,
       } as Group;
       set((st) => ({ events: [...st.events, event], groups: [...st.groups, group] }));
+      void ensureGroupRoom(groupId, me.id);
       return groupId;
     },
 
@@ -814,20 +1140,37 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
       return me ? get().seeAgainPicks.filter((p) => p.fromUserId === me.id && p.eventId === eventId).map((p) => p.toUserId) : [];
     },
 
-    pickSeeAgain: (eventId, userIds) => {
+    pickSeeAgain: async (eventId, userIds) => {
+      const me = get().currentUser;
+      if (!me) return { mutual: [], connected: [], where: 'device' };
+      const allowed = new Set(get().seeAgainCandidates(eventId).map((u) => u.id));
+      const chosen = [...new Set(userIds)].filter((id) => allowed.has(id) && id !== me.id);
+      const at = new Date().toISOString();
+      // The app keeps its own copy of what I picked (the server never returns picks).
+      set((st) => ({
+        seeAgainPicks: [
+          ...st.seeAgainPicks.filter((p) => !(p.fromUserId === me.id && p.eventId === eventId)),
+          ...chosen.map((toUserId) => ({ fromUserId: me.id, toUserId, eventId, at })),
+        ],
+      }));
+      if (chosen.length > 0) countAction('see_again_sent');
+      const server = await submitSeeAgainPicks(eventId, me.id, chosen);
+      const mutual = server ? server.mutual : mutualAmong(get().seeAgainPicks, eventId, me.id, chosen);
+      const connected = get().applySeeAgainMatches(mutual.map((userId) => ({ eventId, userId, at })));
+      return { mutual, connected, where: server ? 'server' : 'device' };
+    },
+
+    applySeeAgainMatches: (matches) => {
       const s = get();
       const me = s.currentUser;
-      if (!me) return { mutual: [], connected: [] };
-      const allowed = new Set(get().seeAgainCandidates(eventId).map((u) => u.id));
-      const chosen = [...new Set(userIds)].filter((id) => allowed.has(id));
-      const at = new Date().toISOString();
-      const mine = chosen.map((toUserId) => ({ fromUserId: me.id, toUserId, eventId, at }));
-      const mutual = chosen.filter((id) => s.seeAgainPicks.some((p) => p.fromUserId === id && p.toUserId === me.id && p.eventId === eventId));
-      const isConnected = (a: User | undefined, b: string) => Boolean(a?.connections?.includes(b));
-      const connected = mutual.filter((id) => !isConnected(s.users.find((u) => u.id === me.id) ?? me, id));
-      const alreadyMatched = new Set(
-        s.seeAgainPicks.filter((p) => p.fromUserId === me.id && p.eventId === eventId).map((p) => p.toUserId),
+      if (!me) return [];
+      const announced = new Set(s.seeAgainAnnounced);
+      const fresh = matches.filter(
+        (m) => m.userId !== me.id && !announced.has(matchKey(m.eventId, me.id, m.userId)) && !s.blockedUserIds.includes(m.userId),
       );
+      if (fresh.length === 0) return [];
+      const self = s.users.find((u) => u.id === me.id) ?? me;
+      const connected = [...new Set(fresh.map((m) => m.userId))].filter((id) => !self.connections?.includes(id));
 
       set((st) => {
         let people = { users: st.users, currentUser: st.currentUser };
@@ -838,7 +1181,7 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         }
         return {
           ...people,
-          seeAgainPicks: [...st.seeAgainPicks.filter((p) => !(p.fromUserId === me.id && p.eventId === eventId)), ...mine],
+          seeAgainAnnounced: [...st.seeAgainAnnounced, ...fresh.map((m) => matchKey(m.eventId, me.id, m.userId))].slice(-500),
           connectionRequests: st.connectionRequests.map((r) =>
             r.status === 'pending' && connected.some((id) => (r.fromUserId === id && r.toUserId === me.id) || (r.fromUserId === me.id && r.toUserId === id))
               ? { ...r, status: 'accepted' as const }
@@ -847,27 +1190,37 @@ export function createOutingsSlice(set: SetFn, get: GetFn): OutingsSlice {
         };
       });
 
-      const event = s.events.find((e) => e.id === eventId);
-      for (const id of mutual) {
-        if (alreadyMatched.has(id)) continue; // a match is announced once
-        const name = (s.users.find((u) => u.id === id)?.name ?? '').split(' ')[0];
-        const isNew = connected.includes(id);
+      for (const m of fresh) {
+        countAction('see_again_match');
+        const name = (s.users.find((u) => u.id === m.userId)?.name ?? '').split(' ')[0] || '—';
+        const title = s.events.find((e) => e.id === m.eventId)?.title ?? '';
+        const isNew = connected.includes(m.userId);
         get().addNotification({
           type: 'connection',
           messageGr: isNew
             ? `Ξανά μαζί: εσύ και ο/η ${name} θέλετε να ξαναβγείτε — είστε πλέον Nakamas.`
-            : `Ξανά μαζί: και ο/η ${name} θέλει να ξαναβγείτε μετά το «${event?.title ?? ''}».`,
+            : `Ξανά μαζί: και ο/η ${name} θέλει να ξαναβγείτε μετά το «${title}».`,
           messageEn: isNew
             ? `Again together: you and ${name} both want to meet again — you are now Nakamas.`
-            : `Again together: ${name} would like to meet again too, after «${event?.title ?? ''}».`,
+            : `Again together: ${name} would like to meet again too, after «${title}».`,
           timeGr: 'μόλις τώρα',
           timeEn: 'just now',
           read: false,
-          eventId,
+          eventId: m.eventId,
           forUserId: me.id,
         });
       }
-      return { mutual, connected };
+      return connected;
+    },
+
+    syncSeeAgainMatches: async () => {
+      const me = get().currentUser;
+      if (!me) return 0;
+      const matches = await fetchSeeAgainMatches(me.id);
+      if (!matches || get().currentUser?.id !== me.id) return 0;
+      const before = get().seeAgainAnnounced.length;
+      get().applySeeAgainMatches(matches);
+      return get().seeAgainAnnounced.length - before;
     },
   };
 }
@@ -884,7 +1237,8 @@ export function handOverSeat(
 ): { group: Group; toUserId: string | null; newHostId: string | null } {
   const wasFull = group.members.length >= group.targetSize;
   const members = group.members.filter((m) => m !== leaverId);
-  const base: Group = { ...group, members, waitlist: (group.waitlist ?? []).filter((id) => id !== leaverId) };
+  const dropped = withoutMemberVote(group, leaverId);
+  const base: Group = { ...dropped, members, waitlist: (group.waitlist ?? []).filter((id) => id !== leaverId) };
   /** Keep door/check-in/tickets usable — never leave a zombie hostId after the host leaves. */
   const withHost = (g: Group, prefer?: string | null): { group: Group; newHostId: string | null } => {
     if (g.hostId !== leaverId) return { group: g, newHostId: null };
