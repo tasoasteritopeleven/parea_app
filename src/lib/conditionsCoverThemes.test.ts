@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { useStore } from '../store';
 import {
   CONDITIONS_COVER_THEMES,
   DEFAULT_CONDITIONS_COVER_THEME,
@@ -31,5 +32,12 @@ describe('conditions cover themes', () => {
       expect(theme.descKey[0].length).toBeGreaterThan(0);
       expect(theme.descKey[1].length).toBeGreaterThan(0);
     }
+  });
+
+  it('persists the chosen theme on the app store', () => {
+    useStore.getState().setConditionsCoverTheme('photo-band');
+    expect(useStore.getState().conditionsCoverTheme).toBe('photo-band');
+    useStore.getState().setConditionsCoverTheme('sampled');
+    expect(useStore.getState().conditionsCoverTheme).toBe('sampled');
   });
 });

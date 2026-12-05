@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   CalendarClock,
@@ -53,10 +53,17 @@ import {
 } from '../../lib/conditions/readiness';
 import { useForecast, useMyLocation, useTravelTime } from '../../hooks/useConditions';
 import type { CoverTone } from '../../lib/coverTone';
+import {
+  detectPlanBTrigger,
+  type BackupEventSuggestion,
+  type PlanBTrigger,
+} from '../../lib/conditions/backupPlan';
 import type { Event } from '../../types';
+import type { ConditionsSectionId } from '../../types/chat';
 import { WeatherIcon } from './WeatherIcon';
 import { PreEventChecklistCard } from './PreEventChecklistCard';
 import { TransportParkingCard } from './TransportParkingCard';
+import { OutingCostCard } from './OutingCostCard';
 import { VibeEnergyCard } from './VibeEnergyCard';
 import { BackupPlanCard } from './BackupPlanCard';
 
@@ -166,12 +173,24 @@ export function EventConditionsExtendedPanel({
   compact = false,
   onPhotoFooter = false,
   coverTone,
+  focusSection,
+  deepLinkNonce,
+  onCompareBackups,
 }: {
   event: Event;
   compact?: boolean;
   onPhotoFooter?: boolean;
   coverTone?: CoverTone;
+  focusSection?: ConditionsSectionId;
+  deepLinkNonce?: number;
+  onCompareBackups?: (
+    backups: BackupEventSuggestion[],
+    trigger: PlanBTrigger,
+    rainChance?: number | null,
+  ) => void;
 }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [highlightedSection, setHighlightedSection] = useState<ConditionsSectionId | null>(null);
   const { t, language } = useLanguage();
   const me = useStore((s) => s.currentUser);
   const users = useStore((s) => s.users);
@@ -274,10 +293,28 @@ export function EventConditionsExtendedPanel({
   const interestedKey = interestedIds.join(',');
   const mySlotsKey = mySlots.join(',');
   const autoOpenReschedule = Boolean(cancelled || advice?.weatherRisk);
-  const [rescheduleOpen, setRescheduleOpen] = useState(autoOpenReschedule);
+  const [rescheduleOpen, setRescheduleOpen] = useState(autoOpenReschedule || focusSection === 'dates');
   useEffect(() => {
-    if (autoOpenReschedule) setRescheduleOpen(true);
-  }, [autoOpenReschedule]);
+    if (autoOpenReschedule || focusSection === 'dates') setRescheduleOpen(true);
+  }, [autoOpenReschedule, focusSection, deepLinkNonce]);
+
+  useEffect(() => {
+    if (!focusSection || !deepLinkNonce) return;
+    setHighlightedSection(focusSection);
+    const scrollTimer = window.setTimeout(() => {
+      const target = rootRef.current?.querySelector(`[data-conditions-section="${focusSection}"]`);
+      if (target instanceof HTMLElement) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 150);
+    const clearTimer = window.setTimeout(() => {
+      setHighlightedSection((prev) => (prev === focusSection ? null : prev));
+    }, 1900);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [focusSection, deepLinkNonce]);
 
   const alternatives = useMemo(() => {
     if (!start || (!rescheduleOpen && !autoOpenReschedule)) return [];
@@ -411,11 +448,20 @@ export function EventConditionsExtendedPanel({
         ? t('Μέτρια ετοιμότητα', 'Moderate readiness')
         : t('Αυξημένος κίνδυνος', 'Elevated risk');
 
+  const ringCls = (id: ConditionsSectionId) =>
+    highlightedSection === id ? 'rounded-2xl ring-2 ring-accent ring-offset-2 ring-offset-surface transition-shadow duration-300' : '';
+
   return (
-    <div className="space-y-3" data-event-conditions-extended="" data-cover-tone={coverTone}>
+    <div ref={rootRef} className="space-y-3" data-event-conditions-extended="" data-cover-tone={coverTone}>
       {/* 1. Atmospheric Hero Readiness Card */}
       {cancelled ? (
-        <div className="rounded-2xl border border-rose-500/30 bg-surface-raised/85 p-3.5 text-center shadow-soft backdrop-blur-md">
+        <div
+          data-conditions-section="readiness"
+          className={cn(
+            'rounded-2xl border border-rose-500/30 bg-surface-raised/85 p-3.5 text-center shadow-soft backdrop-blur-md',
+            ringCls('readiness'),
+          )}
+        >
           <div className="inline-flex items-center justify-center gap-1.5">
             <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500" aria-hidden />
             <p className="text-xs font-bold text-rose-800 dark:text-rose-300">
@@ -427,7 +473,10 @@ export function EventConditionsExtendedPanel({
           </p>
         </div>
       ) : (
-        <div className={cn('rounded-2xl border p-3.5', BAND_HERO_SURFACE[readiness.band])}>
+        <div
+          data-conditions-section="readiness"
+          className={cn('rounded-2xl border p-3.5', BAND_HERO_SURFACE[readiness.band], ringCls('readiness'))}
+        >
           <div className="flex items-center gap-3">
             <ReadinessRing score={readiness.overall} band={readiness.band} />
             <div className="min-w-0 flex-1">
@@ -479,24 +528,45 @@ export function EventConditionsExtendedPanel({
       )}
 
       {/* 1.5. Urgent Automatic Plan B when cancelled or facing weather risk */}
-      {(cancelled || advice?.weatherRisk) && (
-        <BackupPlanCard
-          event={event}
-          allEvents={events}
-          groups={groups}
-          trigger={cancelled ? 'cancelled' : 'weather'}
-          myGroup={myGroup}
-          me={me}
-          companyJoinRequests={companyJoinRequests}
-          blockedUserIds={blockedUserIds}
-        />
-      )}
+      {(() => {
+        const urgentTrigger = detectPlanBTrigger({
+          event,
+          setting,
+          hour,
+          weatherRisk: advice?.weatherRisk,
+        });
+        if (!urgentTrigger) return null;
+        return (
+          <div data-conditions-section="plan_b" className={ringCls('plan_b')}>
+            <BackupPlanCard
+              event={event}
+              allEvents={events}
+              groups={groups}
+              trigger={urgentTrigger}
+              origin={location.position}
+              rainChance={hour?.rainChance ?? null}
+              myGroup={myGroup}
+              me={me}
+              companyJoinRequests={companyJoinRequests}
+              blockedUserIds={blockedUserIds}
+              onCompareBackups={onCompareBackups}
+              forceOpen={focusSection === 'plan_b'}
+            />
+          </div>
+        );
+      })()}
 
       {/* 2. Contrasting 2-Column Bento: Ambient Weather + Elevated Commute */}
       {!cancelled && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {/* Weather Tile — frosted glass surface */}
-          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-border/75 bg-surface-raised/85 p-3.5 shadow-soft backdrop-blur-md">
+          <div
+            data-conditions-section="weather"
+            className={cn(
+              'flex flex-col justify-between gap-3 rounded-2xl border border-border/75 bg-surface-raised/85 p-3.5 shadow-soft backdrop-blur-md',
+              ringCls('weather'),
+            )}
+          >
             <div className="flex items-center justify-between gap-2">
               <h3 className="flex items-center gap-1.5 text-xs font-semibold text-ink-muted">
                 <Thermometer className="h-3.5 w-3.5 text-accent" aria-hidden />
@@ -613,7 +683,13 @@ export function EventConditionsExtendedPanel({
           </div>
 
           {/* Commute & Departure Tile — frosted glass surface */}
-          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-border/75 bg-surface-raised/85 p-3.5 shadow-soft backdrop-blur-md">
+          <div
+            data-conditions-section="commute"
+            className={cn(
+              'flex flex-col justify-between gap-3 rounded-2xl border border-border/75 bg-surface-raised/85 p-3.5 shadow-soft backdrop-blur-md',
+              ringCls('commute'),
+            )}
+          >
             <div className="flex items-center justify-between gap-2">
               <h3 className="flex items-center gap-1.5 text-xs font-semibold text-ink-muted">
                 {travel?.mode === 'walk' ? (
@@ -716,27 +792,44 @@ export function EventConditionsExtendedPanel({
 
       {/* 2.5. Transport Mode & Parking Comparison (Drive vs Transit vs Walk) */}
       {!cancelled && (
-        <TransportParkingCard
-          event={event}
-          origin={location.position}
-          travel={travel}
-          start={start}
-          wet={isWet(originHour) || isWet(hour)}
-          locationStatus={location.status}
-          onEnableLocation={location.enable}
-          myGroup={myGroup}
-          me={me}
-          groups={groups}
-          companyJoinRequests={companyJoinRequests}
-          blockedUserIds={blockedUserIds}
-        />
+        <div data-conditions-section="transport" className={ringCls('transport')}>
+          <TransportParkingCard
+            event={event}
+            origin={location.position}
+            travel={travel}
+            start={start}
+            wet={isWet(originHour) || isWet(hour)}
+            locationStatus={location.status}
+            onEnableLocation={location.enable}
+            myGroup={myGroup}
+            me={me}
+            groups={groups}
+            companyJoinRequests={companyJoinRequests}
+            blockedUserIds={blockedUserIds}
+          />
+        </div>
+      )}
+
+      {/* 2.7. Realistic Total Outing Cost Breakdown */}
+      {!cancelled && (
+        <div data-conditions-section="cost" className={ringCls('cost')}>
+          <OutingCostCard
+            event={event}
+            origin={location.position}
+            travel={travel}
+            start={start}
+            groups={groups}
+            users={users}
+            selfUserId={me?.id ?? null}
+          />
+        </div>
       )}
 
       {/* 3. Visual Timelines: Equal-Height Hourly Ribbon + Aligned 3-Node Traffic Stepper */}
       {!cancelled && (
         <div className="space-y-3.5 rounded-2xl border border-border/75 bg-surface-raised/85 p-3.5 shadow-soft backdrop-blur-md">
           {timelineHours.length > 1 && (
-            <div className="space-y-2">
+            <div data-conditions-section="hourly" className={cn('space-y-2', ringCls('hourly'))}>
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-semibold text-ink-muted">
                   {t('Ωριαία εξέλιξη καιρού', 'Hourly weather outlook')}
@@ -803,7 +896,13 @@ export function EventConditionsExtendedPanel({
           )}
 
           {/* 3-Node Connected Traffic Curve (exact dot-center hairline alignment) */}
-          <div className={cn(timelineHours.length > 1 && 'border-t border-border/80 pt-3')}>
+          <div
+            data-conditions-section="traffic"
+            className={cn(
+              timelineHours.length > 1 && 'border-t border-border/80 pt-3',
+              ringCls('traffic'),
+            )}
+          >
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-semibold text-ink-muted">
                 {t('Κίνηση στους δρόμους', 'Road traffic curve')}
@@ -853,7 +952,13 @@ export function EventConditionsExtendedPanel({
       )}
 
       {/* 4. Raised Live Attendance & Capacity */}
-      <div className="space-y-2 rounded-2xl border border-border/80 bg-surface-raised/88 p-3.5 shadow-soft backdrop-blur-md">
+      <div
+        data-conditions-section="attendance"
+        className={cn(
+          'space-y-2 rounded-2xl border border-border/80 bg-surface-raised/88 p-3.5 shadow-soft backdrop-blur-md',
+          ringCls('attendance'),
+        )}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-1.5 text-xs font-semibold text-ink-muted">
             <Users className="h-3.5 w-3.5 text-accent" aria-hidden />
@@ -930,40 +1035,58 @@ export function EventConditionsExtendedPanel({
       </div>
 
       {/* 4.5. Vibe & Social Energy Fit */}
-      {!cancelled && <VibeEnergyCard event={event} groups={groups} me={me} />}
+      {!cancelled && (
+        <div data-conditions-section="vibe" className={ringCls('vibe')}>
+          <VibeEnergyCard event={event} groups={groups} me={me} />
+        </div>
+      )}
 
       {/* 5. Interactive Pre-Event Checklist with Reminder & Group Split */}
       {!cancelled && (
-        <PreEventChecklistCard
-          event={event}
-          setting={setting}
-          hour={hour}
-          start={start}
-          weatherTips={extendedTips}
-          myGroup={myGroup}
-          me={me}
-          groups={groups}
-          companyJoinRequests={companyJoinRequests}
-          blockedUserIds={blockedUserIds}
-        />
+        <div data-conditions-section="checklist" className={ringCls('checklist')}>
+          <PreEventChecklistCard
+            event={event}
+            setting={setting}
+            hour={hour}
+            start={start}
+            weatherTips={extendedTips}
+            myGroup={myGroup}
+            me={me}
+            groups={groups}
+            companyJoinRequests={companyJoinRequests}
+            blockedUserIds={blockedUserIds}
+          />
+        </div>
       )}
 
       {/* 5.5. Proactive Plan B Backup Switch (collapsed when conditions are fine) */}
-      {!cancelled && !advice?.weatherRisk && (
-        <BackupPlanCard
-          event={event}
-          allEvents={events}
-          groups={groups}
-          trigger="proactive"
-          myGroup={myGroup}
-          me={me}
-          companyJoinRequests={companyJoinRequests}
-          blockedUserIds={blockedUserIds}
-        />
+      {!detectPlanBTrigger({ event, setting, hour, weatherRisk: advice?.weatherRisk }) && (
+        <div data-conditions-section="plan_b" className={ringCls('plan_b')}>
+          <BackupPlanCard
+            event={event}
+            allEvents={events}
+            groups={groups}
+            trigger="proactive"
+            origin={location.position}
+            rainChance={hour?.rainChance ?? null}
+            myGroup={myGroup}
+            me={me}
+            companyJoinRequests={companyJoinRequests}
+            blockedUserIds={blockedUserIds}
+            onCompareBackups={onCompareBackups}
+            forceOpen={focusSection === 'plan_b'}
+          />
+        </div>
       )}
 
       {/* 6. Smart Alternative Dates & Hours Advisor */}
-      <div className="rounded-2xl border border-border/80 bg-surface-raised/88 p-3.5 shadow-soft backdrop-blur-md">
+      <div
+        data-conditions-section="dates"
+        className={cn(
+          'rounded-2xl border border-border/80 bg-surface-raised/88 p-3.5 shadow-soft backdrop-blur-md',
+          ringCls('dates'),
+        )}
+      >
         <div className="flex items-center justify-between gap-2">
           <h3 className="flex items-center gap-1.5 text-xs font-semibold text-ink">
             <CalendarClock className="h-3.5 w-3.5 text-accent" aria-hidden />

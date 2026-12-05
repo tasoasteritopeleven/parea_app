@@ -10,10 +10,11 @@ import {
   AtSign,
   X,
   Plus,
+  Link2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useLanguage } from '../../lib/i18n';
-import type { ChatMediaAttachment, ChatPoll, ChatReplyRef } from '../../types/chat';
+import type { ChatMediaAttachment, ChatPoll, ChatReplyRef, ChatSmartRef } from '../../types/chat';
 import {
   EMOJI_CATEGORIES,
   GIPHY_CATALOG,
@@ -27,6 +28,18 @@ import { useStore } from '../../store';
 import { computeMatchScore } from '../../lib/matching';
 import { eventStartMs } from '../../store/outingsSlice';
 import { clearPollDraft, readPollDraft, writePollDraft } from '../../lib/chatPollDraft';
+import {
+  applySlashSelection,
+  buildDatePollFromEvent,
+  buildPlanBSmartRef,
+  buildSmartRefForEventAspect,
+  detectSlashQuery,
+  detectSmartNudge,
+  encodeSmartRefToken,
+  stripSmartRefMarkup,
+} from '../../lib/smartLinks';
+import { cachedForecast } from '../../lib/conditions/weather';
+import { SmartLinkPalette } from './SmartLinkPalette';
 
 export function ChatComposerTools({
   value,
@@ -37,33 +50,54 @@ export function ChatComposerTools({
   replyTo,
   onClearReply,
   participants,
+  contextEventId,
+  smartLinkOpen,
+  onSmartLinkOpenChange,
   disabled = false,
   compact = false,
   draftKey,
 }: {
   value: string;
   onChange: (next: string) => void;
-  onSendText: (body: string, meta: { tags: string[]; mentions: string[] }) => void;
+  onSendText: (body: string, meta: { tags: string[]; mentions: string[]; smartRefs?: ChatSmartRef[] }) => void;
   onSendMedia: (media: ChatMediaAttachment, caption?: string) => void;
   onSendPoll: (poll: ChatPoll) => void;
   replyTo: ChatReplyRef | null;
   onClearReply: () => void;
   participants: { id: string; name: string }[];
+  contextEventId?: string;
+  smartLinkOpen?: boolean;
+  onSmartLinkOpenChange?: (open: boolean) => void;
   disabled?: boolean;
   compact?: boolean;
   /** When the popup unmounts, this key brings the poll form back. */
   draftKey?: string;
 }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const isGreek = language === 'el';
   const savedPoll = draftKey ? readPollDraft(draftKey) : undefined;
   const [panel, setPanel] = useState<'none' | 'emoji' | 'giphy' | 'poll' | 'more'>('none');
+  const [internalSmartOpen, setInternalSmartOpen] = useState(false);
   const [emojiTab, setEmojiTab] = useState(EMOJI_CATEGORIES[0].id);
   const [gifQuery, setGifQuery] = useState('');
   const [failedGifIds, setFailedGifIds] = useState<Record<string, boolean>>({});
   const [pollQ, setPollQ] = useState(savedPoll?.q ?? '');
   const [pollOpts, setPollOpts] = useState(savedPoll?.opts ?? ['', '']);
+  const [pendingRefs, setPendingRefs] = useState<Record<string, ChatSmartRef>>({});
+  const [dismissedSlashKey, setDismissedSlashKey] = useState<string | null>(null);
+  const [dismissedNudgeKind, setDismissedNudgeKind] = useState<string | null>(null);
   const events = useStore((s) => s.events);
   const currentUser = useStore((s) => s.currentUser);
+  const contextEvent = useMemo(
+    () => (contextEventId ? events.find((e) => e.id === contextEventId) ?? null : null),
+    [contextEventId, events],
+  );
+
+  const manualSmartOpen = smartLinkOpen ?? internalSmartOpen;
+  const setManualSmartOpen = (next: boolean) => {
+    if (onSmartLinkOpenChange) onSmartLinkOpenChange(next);
+    else setInternalSmartOpen(next);
+  };
 
   useEffect(() => {
     if (!draftKey) return;
@@ -93,7 +127,14 @@ export function ChatComposerTools({
   const recChunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
 
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
+  }, [value]);
 
   // Detect active @mention query at end of input
   const mentionQuery = useMemo(() => {
@@ -127,10 +168,65 @@ export function ChatComposerTools({
     };
   }, []);
 
+  // Detect active /smart-link query at cursor / end
+  const slashMatch = useMemo(
+    () => (disabled ? null : detectSlashQuery(value, inputRef.current?.selectionStart ?? value.length)),
+    [value, disabled],
+  );
+  const slashKey = slashMatch ? `${slashMatch.startIndex}:${slashMatch.query}` : null;
+  const smartPaletteOpen =
+    !disabled && (manualSmartOpen || (slashMatch !== null && dismissedSlashKey !== slashKey));
+
+  useEffect(() => {
+    if (slashMatch === null) setDismissedSlashKey(null);
+  }, [slashMatch]);
+
+  const attachedRefKinds = useMemo(() => {
+    const used = new Set<ChatSmartRef['kind']>();
+    for (const ref of Object.values(pendingRefs)) {
+      if (value.includes(`[[ref:${ref.id}|`)) used.add(ref.kind);
+    }
+    return used;
+  }, [pendingRefs, value]);
+
+  const smartNudge = useMemo(() => {
+    if (disabled || smartPaletteOpen || mentionCandidates.length > 0) return null;
+    const hit = detectSmartNudge(value, Boolean(contextEvent), attachedRefKinds);
+    if (!hit || dismissedNudgeKind === hit.kind) return null;
+    return hit;
+  }, [disabled, smartPaletteOpen, mentionCandidates.length, value, contextEvent, attachedRefKinds, dismissedNudgeKind]);
+
   const insertToken = (token: string) => {
     const spacer = value && !value.endsWith(' ') ? ' ' : '';
     onChange(`${value}${spacer}${token} `);
     inputRef.current?.focus();
+  };
+
+  const handleSelectSmartRef = (ref: ChatSmartRef) => {
+    setPendingRefs((prev) => ({ ...prev, [ref.id]: ref }));
+    const token = encodeSmartRefToken(ref, isGreek);
+    const { nextText } = applySlashSelection(value, slashMatch, token);
+    onChange(nextText);
+    setPanel('none');
+    setManualSmartOpen(false);
+    setDismissedSlashKey(null);
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const handleSendDatePollFromEvent = (targetEv: NonNullable<typeof contextEvent>) => {
+    const forecast =
+      typeof targetEv.lat === 'number' && typeof targetEv.lng === 'number'
+        ? cachedForecast(targetEv.lat, targetEv.lng)
+        : null;
+    const built = buildDatePollFromEvent({ event: targetEv, forecast, isGreek });
+    onSendPoll(built.poll);
+    if (slashMatch) {
+      const cleaned = (value.slice(0, slashMatch.startIndex) + value.slice(slashMatch.endIndex)).trim();
+      onChange(cleaned);
+    }
+    setPanel('none');
+    setManualSmartOpen(false);
+    setDismissedSlashKey(null);
   };
 
   const applyMention = (name: string) => {
@@ -240,12 +336,21 @@ export function ChatComposerTools({
     setPanel('none');
   };
 
+  const submitCurrentText = () => {
+    const trimmed = value.trim();
+    if (!trimmed || disabled) return;
+    const cleanForExtract = stripSmartRefMarkup(trimmed);
+    const meta = extractTagsAndMentions(cleanForExtract, participants);
+    const usedRefs = Object.values(pendingRefs).filter((r) => trimmed.includes(`[[ref:${r.id}|`));
+    onSendText(trimmed, { ...meta, ...(usedRefs.length ? { smartRefs: usedRefs } : {}) });
+    setPendingRefs({});
+    setPanel('none');
+    setManualSmartOpen(false);
+  };
+
   const handleSubmitText = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!value.trim() || disabled) return;
-    const meta = extractTagsAndMentions(value.trim(), participants);
-    onSendText(value.trim(), meta);
-    setPanel('none');
+    submitCurrentText();
   };
 
   const pickGif = (g: GiphyItem) => {
@@ -267,7 +372,7 @@ export function ChatComposerTools({
             <p className="font-bold text-brand text-2xs">
               {t(`Απάντηση στον/στην ${replyTo.senderName}`, `Replying to ${replyTo.senderName}`)}
             </p>
-            <p className="text-ink-muted text-xs truncate">{replyTo.body}</p>
+            <p className="text-ink-muted text-xs truncate">{stripSmartRefMarkup(replyTo.body)}</p>
           </div>
           <button
             type="button"
@@ -276,6 +381,59 @@ export function ChatComposerTools({
             className="p-1 rounded-full text-ink-muted hover:bg-ink/10"
           >
             <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Smart Link Palette (via `/` or header Link button) */}
+      {smartPaletteOpen && (
+        <div className="px-2 pt-2">
+          <SmartLinkPalette
+            open={smartPaletteOpen}
+            onClose={() => {
+              setPanel('none');
+              setManualSmartOpen(false);
+              if (slashKey) setDismissedSlashKey(slashKey);
+            }}
+            slashQuery={slashMatch && dismissedSlashKey !== slashKey ? slashMatch.query : null}
+            contextEvent={contextEvent}
+            allowPollAction
+            onSelectRef={handleSelectSmartRef}
+            onSendDatePoll={handleSendDatePollFromEvent}
+          />
+        </div>
+      )}
+
+      {/* Quiet contextual Smart Nudge */}
+      {smartNudge && (
+        <div className="mx-3 mt-2 mb-0.5 flex items-center justify-between gap-2 rounded-xl border border-border bg-surface px-2.5 py-1.5 text-xs">
+          <button
+            type="button"
+            onClick={() => {
+              if (!contextEvent) {
+                setManualSmartOpen(true);
+                return;
+              }
+              const ref =
+                smartNudge.kind === 'plan_b'
+                  ? buildPlanBSmartRef(contextEvent)
+                  : buildSmartRefForEventAspect(contextEvent, smartNudge.kind);
+              handleSelectSmartRef(ref);
+            }}
+            className="inline-flex min-h-8 min-w-0 flex-1 items-center gap-1.5 text-left font-semibold text-ink hover:text-accent-strong"
+          >
+            <Link2 className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+            <span className="truncate">
+              {t(`Επισύναψη: ${smartNudge.labelEl}`, `Attach: ${smartNudge.labelEn}`)}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setDismissedNudgeKind(smartNudge.kind)}
+            aria-label={t('Απόρριψη πρότασης', 'Dismiss suggestion')}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-raised hover:text-ink"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden />
           </button>
         </div>
       )}
@@ -435,6 +593,24 @@ export function ChatComposerTools({
         <div className="p-2.5 border-b border-border bg-surface space-y-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setPanel('emoji')}
+                aria-label={t('Emoji', 'Emoji')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-border bg-surface-raised text-xs font-bold text-ink hover:border-brand"
+              >
+                <Smile className="w-3.5 h-3.5 text-brand" />
+                {t('Emoji', 'Emoji')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPanel('giphy')}
+                aria-label="GIPHY GIF"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-border bg-surface-raised text-xs font-bold text-ink hover:border-brand"
+              >
+                <span className="text-2xs font-extrabold text-brand">GIF</span>
+                {t('GIF', 'GIF')}
+              </button>
               <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-border bg-surface-raised text-xs font-bold text-ink cursor-pointer hover:border-brand">
                 <ImageIcon className="w-3.5 h-3.5 text-brand" />
                 {t('Φωτογραφία', 'Photo')}
@@ -515,56 +691,37 @@ export function ChatComposerTools({
           </button>
         </div>
       ) : (
-        <form onSubmit={handleSubmitText} className={cn('flex items-center gap-1.5', compact ? 'p-2.5' : 'p-3')}>
+        <form onSubmit={handleSubmitText} className={cn('flex items-end gap-2', compact ? 'px-2.5 py-2' : 'px-3 py-2.5')}>
           <button
             type="button"
             disabled={disabled}
-            onClick={() => setPanel((p) => (p === 'more' ? 'none' : 'more'))}
-            aria-label={t('Περισσότερα: φωτογραφία, δημοσκόπηση, ετικέτες', 'More tools (Photo, Poll, Tags)')}
-            title={t('Φωτογραφία · Δημοσκόπηση · #ετικέτες', 'Photo · Poll · #Tags')}
+            onClick={() => setPanel((p) => (p === 'more' || p === 'emoji' || p === 'giphy' || p === 'poll' ? 'none' : 'more'))}
+            aria-label={t('Εργαλεία: Emoji, GIF, Φωτογραφία, Δημοσκόπηση', 'Tools: Emoji, GIF, Photo, Poll')}
+            title={t('Emoji · GIF · Φωτογραφία · Δημοσκόπηση', 'Emoji · GIF · Photo · Poll')}
             className={cn(
-              'p-1.5 rounded-full transition-colors shrink-0 disabled:opacity-40',
-              panel === 'more' || panel === 'poll' ? 'bg-brand text-brand-fg' : 'text-ink-muted hover:bg-ink/10 hover:text-ink',
+              'h-10 w-10 rounded-full flex items-center justify-center transition-colors shrink-0 disabled:opacity-40',
+              panel === 'more' || panel === 'emoji' || panel === 'giphy' || panel === 'poll'
+                ? 'bg-brand text-brand-fg'
+                : 'bg-ink/5 text-ink-muted hover:bg-ink/10 hover:text-ink',
             )}
           >
             <Plus className="w-4 h-4" />
           </button>
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => setPanel((p) => (p === 'emoji' ? 'none' : 'emoji'))}
-            aria-label={t('Emoji', 'Emoji')}
-            title={t('Emoji', 'Emoji')}
-            className={cn(
-              'p-1.5 rounded-full transition-colors shrink-0 disabled:opacity-40',
-              panel === 'emoji' ? 'bg-brand text-brand-fg' : 'text-ink-muted hover:bg-ink/10 hover:text-ink',
-            )}
-          >
-            <Smile className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => setPanel((p) => (p === 'giphy' ? 'none' : 'giphy'))}
-            aria-label="GIPHY GIF"
-            title="GIPHY GIF"
-            className={cn(
-              'tap-area-y px-2 py-0.5 rounded-full text-2xs font-extrabold border transition-colors shrink-0 disabled:opacity-40',
-              panel === 'giphy'
-                ? 'bg-brand text-brand-fg border-brand'
-                : 'border-border text-ink-muted hover:border-brand hover:text-brand',
-            )}
-          >
-            GIF
-          </button>
 
-          <input
+          <textarea
             ref={inputRef}
+            rows={1}
             value={value}
             onChange={(e) => onChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !smartPaletteOpen) {
+                e.preventDefault();
+                submitCurrentText();
+              }
+            }}
             disabled={disabled}
-            placeholder={t('Μήνυμα, @όνομα ή #ετικέτα…', 'Message, @name or #tag…')}
-            className="flex-1 min-w-0 min-h-9 rounded-full bg-ink/5 border border-border px-3 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-brand/40"
+            placeholder={t('Μήνυμα…', 'Message…')}
+            className="flex-1 min-w-0 min-h-[42px] max-h-[112px] resize-none rounded-2xl bg-ink/5 border border-border px-3.5 py-2.5 text-sm leading-snug text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-brand/40"
             aria-label={t('Σύνθεση μηνύματος', 'Compose message')}
           />
 
@@ -573,9 +730,9 @@ export function ChatComposerTools({
               type="submit"
               disabled={disabled}
               aria-label={t('Αποστολή', 'Send')}
-              className="min-h-9 px-3 rounded-full bg-brand text-brand-fg text-xs font-bold flex items-center gap-1 shrink-0 disabled:opacity-40"
+              className="h-10 w-10 sm:w-auto sm:px-3.5 rounded-full bg-brand text-brand-fg text-xs font-bold flex items-center justify-center gap-1 shrink-0 disabled:opacity-40"
             >
-              <Send className="w-3.5 h-3.5" aria-hidden />
+              <Send className="w-4 h-4" aria-hidden />
               <span className="hidden sm:inline">{t('Αποστολή', 'Send')}</span>
             </button>
           ) : (
@@ -585,7 +742,7 @@ export function ChatComposerTools({
               onClick={() => void startRecording()}
               aria-label={t('Ηχογράφηση φωνητικού', 'Record voice note')}
               title={t('Φωνητικό μήνυμα', 'Voice note')}
-              className="min-h-9 w-9 rounded-full bg-brand-soft text-brand hover:bg-brand hover:text-brand-fg flex items-center justify-center shrink-0 transition-colors disabled:opacity-40"
+              className="h-10 w-10 rounded-full bg-brand-soft text-brand hover:bg-brand hover:text-brand-fg flex items-center justify-center shrink-0 transition-colors disabled:opacity-40"
             >
               <Mic className="w-4 h-4" />
             </button>

@@ -7,10 +7,12 @@ import type {
   ChatReplyRef,
   ChatMediaAttachment,
   ChatPoll,
+  ChatSmartRef,
   ChatStory,
   ChatStoryRef,
   MessageType,
 } from '../types/chat';
+import { stripSmartRefMarkup } from '../lib/smartLinks';
 import { DEFAULT_CHAT_PRIVACY } from '../types/chat';
 import { mockConversations, mockChatMessages, mockChatStories } from '../data/mockChatData';
 import { emitChatMessage, joinChatRoom } from '../lib/realtime/socket';
@@ -48,6 +50,7 @@ export interface SendRichMessageInput {
   media?: ChatMediaAttachment;
   poll?: ChatPoll;
   storyRef?: ChatStoryRef;
+  smartRefs?: ChatSmartRef[];
 }
 
 interface ChatState {
@@ -131,12 +134,19 @@ export async function prepareRelayAdmission(conversationId: string, selfId: stri
 }
 
 function previewForRich(input: SendRichMessageInput): { el: string; en: string } {
+  const cleanBody = stripSmartRefMarkup(input.body);
   if (input.media?.kind === 'gif') return { el: 'GIF · ' + (input.media.label || 'GIF'), en: 'GIF · ' + (input.media.label || 'GIF') };
   if (input.media?.kind === 'voice') return { el: '🎙️ Φωνητικό μήνυμα', en: '🎙️ Voice message' };
   if (input.media?.kind === 'image') return { el: '📷 Φωτογραφία', en: '📷 Photo' };
   if (input.poll) return { el: `📊 ${input.poll.question}`.slice(0, 80), en: `📊 ${input.poll.question}`.slice(0, 80) };
-  if (input.storyRef) return { el: `Απάντηση στο story: ${input.body}`.slice(0, 80), en: `Story reply: ${input.body}`.slice(0, 80) };
-  return { el: input.body.slice(0, 80), en: input.body.slice(0, 80) };
+  if (input.storyRef) return { el: `Απάντηση στο story: ${cleanBody}`.slice(0, 80), en: `Story reply: ${cleanBody}`.slice(0, 80) };
+  if (!cleanBody && input.smartRefs?.length) {
+    return {
+      el: input.smartRefs[0].labelEl.slice(0, 80),
+      en: input.smartRefs[0].labelEn.slice(0, 80),
+    };
+  }
+  return { el: cleanBody.slice(0, 80), en: cleanBody.slice(0, 80) };
 }
 
 export const useChatStore = create<ChatState>()(
@@ -229,6 +239,7 @@ export const useChatStore = create<ChatState>()(
           ...(input.media ? { media: input.media } : {}),
           ...(input.poll ? { poll: input.poll } : {}),
           ...(input.storyRef ? { storyRef: input.storyRef } : {}),
+          ...(input.smartRefs?.length ? { smartRefs: input.smartRefs } : {}),
           readBy: [input.senderId],
         };
         const preview = previewForRich(input);
@@ -249,7 +260,7 @@ export const useChatStore = create<ChatState>()(
             ),
           };
         });
-        const wireBody = input.body || preview.en;
+        const wireBody = stripSmartRefMarkup(input.body) || preview.en;
         if (isFirebaseChatEnabled()) {
           void import('../lib/realtime/firebaseChat').then(({ sendFirebaseMessage }) =>
             sendFirebaseMessage(input.conversationId, input.senderId, wireBody),

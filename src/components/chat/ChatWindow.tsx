@@ -9,6 +9,7 @@ import {
   Search,
   Pin,
   Images,
+  Link2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { chatSendError } from '../../lib/chatSend';
@@ -22,6 +23,7 @@ import { QuickReplies } from './QuickReplies';
 import { ReportConversationModal } from './ReportConversationModal';
 import { ChatMessageBubble } from './ChatMessageBubble';
 import { ChatComposerTools } from './ChatComposerTools';
+import { SmartLinkDiscoveryBanner } from './SmartLinkDiscoveryBanner';
 import { ChatStoriesStrip } from './ChatStoriesStrip';
 import { ChatCallModal } from './ChatCallModal';
 import { CallInProgressBar } from './CallInProgressBar';
@@ -32,6 +34,8 @@ import {
   conversationShowsEventVenue,
   meetingPointMeetAt,
 } from '../../lib/meetingPoint';
+import { buildDatePollFromEvent, stripSmartRefMarkup } from '../../lib/smartLinks';
+import { cachedForecast } from '../../lib/conditions/weather';
 
 function typeBadge(c: Conversation, t: (el: string, en: string) => string) {
   if (c.type === 'organizer_announcement') return t('Ανάγνωση μόνο', 'Read only');
@@ -85,6 +89,7 @@ export function ChatWindow({
   const [callMode, setCallMode] = useState<'video' | 'audio' | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [smartLinkOpen, setSmartLinkOpen] = useState(false);
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -107,6 +112,7 @@ export function ChatWindow({
     setText(drafts[conversation.id] ?? '');
     setReplyTo(null);
     setTagFilter(null);
+    setSmartLinkOpen(false);
   }, [conversation.id]); // eslint-disable-line react-hooks/exhaustive-deps -- sync when switching window
 
   useEffect(() => {
@@ -135,7 +141,7 @@ export function ChatWindow({
     }
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
-      list = list.filter((m) => m.body.toLowerCase().includes(q));
+      list = list.filter((m) => stripSmartRefMarkup(m.body).toLowerCase().includes(q));
     }
     if (conversation.meetingPoint) {
       list = list.filter((m) => m.type !== 'meeting_point');
@@ -199,6 +205,22 @@ export function ChatWindow({
               {badge && <p className={CHAT_TYPO.badge}>{badge}</p>}
             </div>
 
+            {perm.canSend && (
+              <button
+                type="button"
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() => setSmartLinkOpen((s) => !s)}
+                aria-expanded={smartLinkOpen}
+                aria-label={t('Έξυπνες κάρτες & σύνδεσμοι (/)', 'Smart cards & links (/)')}
+                title={t('Κάρτες «Πριν πας», Σύγκριση, Διαδρομή, Poll (/)', 'Before you go cards, Compare, Route, Poll (/)')}
+                className={cn(
+                  'relative z-10 p-1.5 rounded-full transition-colors',
+                  smartLinkOpen ? 'bg-brand-soft text-brand' : 'text-ink-muted hover:bg-ink/10 hover:text-ink',
+                )}
+              >
+                <Link2 className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onPointerDown={(event) => event.stopPropagation()}
@@ -242,6 +264,10 @@ export function ChatWindow({
               <X className="w-4 h-4" />
             </button>
           </header>
+
+          {perm.canSend && (
+            <SmartLinkDiscoveryBanner onOpenPicker={() => setSmartLinkOpen(true)} />
+          )}
 
           <CallInProgressBar conversationId={conversation.id} inCall={callMode !== null} onJoin={setCallMode} />
 
@@ -367,7 +393,7 @@ export function ChatWindow({
             >
               <Pin className="w-3 h-3 text-amber-600 shrink-0" />
               <span className="font-bold shrink-0">{t('Καρφιτσωμένο:', 'Pinned:')}</span>
-              <span className="truncate text-ink-muted">{pinnedMsg.body}</span>
+              <span className="truncate text-ink-muted">{stripSmartRefMarkup(pinnedMsg.body)}</span>
             </button>
           )}
 
@@ -408,9 +434,31 @@ export function ChatWindow({
                       id: msg.id,
                       senderId: msg.senderId,
                       senderName: nameFor(msg.senderId),
-                      body: msg.body || (msg.media ? `[${msg.media.kind}]` : ''),
+                      body: stripSmartRefMarkup(msg.body) || (msg.media ? `[${msg.media.kind}]` : ''),
                       type: msg.type,
                     })
+                  }
+                  onSendQuickPoll={
+                    perm.canSend && viewer
+                      ? (targetEv) => {
+                          const f =
+                            typeof targetEv.lat === 'number' && typeof targetEv.lng === 'number'
+                              ? cachedForecast(targetEv.lat, targetEv.lng)
+                              : null;
+                          const built = buildDatePollFromEvent({
+                            event: targetEv,
+                            forecast: f,
+                            isGreek: t('el', 'en') === 'el',
+                          });
+                          sendRichMessage({
+                            conversationId: conversation.id,
+                            senderId: viewer.id,
+                            body: built.body,
+                            type: 'poll',
+                            poll: built.poll,
+                          });
+                        }
+                      : undefined
                   }
                   onReact={(messageId, emoji) =>
                     viewer && toggleReaction(messageId, emoji, viewer.id)
@@ -466,6 +514,9 @@ export function ChatWindow({
               value={text}
               onChange={handleTextChange}
               participants={participants}
+              contextEventId={event?.id}
+              smartLinkOpen={smartLinkOpen}
+              onSmartLinkOpenChange={setSmartLinkOpen}
               replyTo={replyTo}
               onClearReply={() => setReplyTo(null)}
               onSendText={(body, meta) => {
@@ -477,6 +528,7 @@ export function ChatWindow({
                   replyTo: replyTo ?? undefined,
                   tags: meta.tags,
                   mentions: meta.mentions,
+                  smartRefs: meta.smartRefs,
                 });
                 const sendErr = chatSendError(sent);
                 if (sendErr) {

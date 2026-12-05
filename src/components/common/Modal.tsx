@@ -67,6 +67,7 @@ export function Modal({
   if (!open) return null;
 
   const edgeToEdge = flush || Boolean(backdrop);
+  const overlayOnDarkPhoto = headerOnPhoto || (flush && coverTone !== 'light');
 
   const headerAndBody = (
     <>
@@ -82,7 +83,7 @@ export function Modal({
               id={titleId}
               className={cn(
                 'text-sm font-bold md:text-base',
-                headerOnPhoto ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]' : 'text-ink',
+                overlayOnDarkPhoto ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]' : 'text-ink',
               )}
             >
               {title}
@@ -94,7 +95,7 @@ export function Modal({
               onClick={onClose}
               className={cn(
                 'ml-auto flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-full p-1.5 transition-colors',
-                headerOnPhoto
+                overlayOnDarkPhoto
                   ? 'border border-white/25 bg-black/35 text-white backdrop-blur-md hover:bg-black/55'
                   : 'text-ink-muted hover:bg-surface hover:text-ink',
               )}

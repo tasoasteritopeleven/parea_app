@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { toast } from 'sonner';
-import { CalendarClock, Car, ChevronRight, Footprints, LocateFixed, Lightbulb, Users } from 'lucide-react';
+import { CalendarClock, Car, ChevronRight, Footprints, LocateFixed, Lightbulb, Scale, ShieldCheck, Users } from 'lucide-react';
 import { useStore } from '../../store';
 import { useChatStore } from '../../store/chatStore';
 import { useLanguage } from '../../lib/i18n';
@@ -12,6 +12,12 @@ import { isLiveCatalogEvent } from '../../lib/eventDisplay';
 import { parseDurationHours } from '../../lib/miniOutings';
 import { buildAdvice, isWet, rainAdjustedLeaveBy, type ConditionLevel } from '../../lib/conditions/advice';
 import { attendanceChange, eventAttendance, markAttendanceSeen } from '../../lib/conditions/attendance';
+import {
+  detectPlanBTrigger,
+  findBackupEvents,
+  type BackupEventSuggestion,
+  type PlanBTrigger,
+} from '../../lib/conditions/backupPlan';
 import { buildEventChecklist, loadEventChecklistState } from '../../lib/conditions/checklist';
 import { suggestSlots } from '../../lib/conditions/reschedule';
 import { eventSetting, SETTING_LABEL } from '../../lib/conditions/setting';
@@ -66,12 +72,18 @@ export function EventConditionsPanel({
   onPhotoFooter = false,
   coverTone,
   onOpenExtended,
+  onCompareBackups,
 }: {
   event: Event;
   compact?: boolean;
   onPhotoFooter?: boolean;
   coverTone?: CoverTone;
   onOpenExtended?: () => void;
+  onCompareBackups?: (
+    backups: BackupEventSuggestion[],
+    trigger: PlanBTrigger,
+    rainChance?: number | null,
+  ) => void;
 }) {
   const { t, language } = useLanguage();
   const me = useStore((s) => s.currentUser);
@@ -145,6 +157,25 @@ export function EventConditionsPanel({
   const mySlots = (me && availabilityHere?.[me.id]) ?? myDefaultSlots;
 
   const showAlternatives = Boolean(start && (cancelled || advice?.weatherRisk));
+  const planBTrigger = detectPlanBTrigger({
+    event,
+    setting,
+    hour,
+    weatherRisk: advice?.weatherRisk,
+  });
+  const planBBackups = useMemo(
+    () =>
+      planBTrigger
+        ? findBackupEvents({
+            anchor: event,
+            allEvents: events,
+            groups,
+            origin: location.position,
+            limit: 3,
+          })
+        : [],
+    [planBTrigger, event, events, groups, location.position],
+  );
   const alternatives = useMemo(() => {
     if (!showAlternatives || !start) return [];
     // What each person said for this event first, then their general availability.
@@ -476,6 +507,47 @@ export function EventConditionsPanel({
           );
         })()}
       </div>
+
+      {planBTrigger && planBBackups.length > 0 && onCompareBackups && (
+        <div
+          className={cn(
+            'flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border bg-surface-raised/90 p-3 shadow-soft backdrop-blur-md',
+            planBTrigger === 'cancelled' ? 'border-rose-500/35' : 'border-amber-500/35',
+          )}
+          data-summary-planb-card=""
+        >
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-1.5 text-xs font-bold text-ink">
+              <ShieldCheck
+                className={cn(
+                  'h-3.5 w-3.5 shrink-0',
+                  planBTrigger === 'cancelled'
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-amber-600 dark:text-amber-400',
+                )}
+                aria-hidden
+              />
+              {planBTrigger === 'cancelled'
+                ? t('Έτοιμο Πλάνο Β', 'Instant Plan B ready')
+                : t('Κίνδυνος βροχής · Πλάνο Β', 'Rain risk · Plan B ready')}
+            </p>
+            <p className="mt-0.5 truncate text-2xs font-medium text-ink-muted">
+              {t(
+                `${countNoun(planBBackups.length, 'εναλλακτική', 'εναλλακτικές')} (κλειστός χώρος / κοντά σας)`,
+                `${countNoun(planBBackups.length, 'backup', 'backups')} (indoor / nearby)`,
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onCompareBackups(planBBackups, planBTrigger, hour?.rainChance ?? null)}
+            className="tap-area inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-xl bg-accent px-3 text-xs font-bold text-accent-fg shadow-soft transition-colors hover:bg-accent-strong"
+          >
+            <Scale className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            {t('Σύγκριση & Ψηφοφορία', 'Compare & Poll')}
+          </button>
+        </div>
+      )}
 
       {showAlternatives && alternatives.length > 0 && (
         <div className="rounded-2xl border border-border/80 bg-surface-raised/90 p-3.5 shadow-soft backdrop-blur-md" data-reschedule="">

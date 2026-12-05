@@ -11,29 +11,66 @@ import {
   SmilePlus,
   X,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../lib/i18n';
-import type { ChatMessage } from '../../types/chat';
+import type { ChatMessage, ChatSmartRef } from '../../types/chat';
+import type { Event } from '../../types';
 import { QUICK_REACTIONS } from '../../lib/chatMediaCatalog';
 import { cn } from '../../lib/utils';
 import { redundantClick } from '../../lib/a11y';
 import { CHAT_TYPO } from '../../lib/typographyTokens';
 import { localizeSystemBody } from '../../lib/chatSystemCopy';
+import { aspectMetaByKind, parseRichSegments, stripSmartRefMarkup } from '../../lib/smartLinks';
+import { useUIStore } from '../../store/uiStore';
+import { SmartRefMiniCard } from './SmartRefMiniCard';
+import { iconForSmartRefKind } from './SmartLinkPalette';
 
-/** Render message text with highlighted @mentions and clickable #tags. */
+/** Render message text with clickable SmartRefs, highlighted @mentions, and clickable #tags. */
 function RichBodyText({
   text,
+  smartRefs,
   mine,
   onTagClick,
+  onSmartRefClick,
 }: {
   text: string;
+  smartRefs?: ChatSmartRef[];
   mine: boolean;
   onTagClick?: (tag: string) => void;
+  onSmartRefClick?: (ref: ChatSmartRef) => void;
 }) {
-  const parts = text.split(/([@#][\p{L}\p{N}_-]{2,28})/gu);
+  const segments = parseRichSegments(text, smartRefs);
   return (
     <span className="whitespace-pre-wrap break-words">
-      {parts.map((part, i) => {
-        if (part.startsWith('@') && part.length > 2) {
+      {segments.map((seg, i) => {
+        if (seg.type === 'ref' && seg.smartRef) {
+          const Icon = iconForSmartRefKind(seg.smartRef.kind);
+          return (
+            <button
+              key={i}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSmartRefClick?.(seg.smartRef!);
+              }}
+              className={cn(
+                'inline-flex items-center gap-1 font-bold underline decoration-dotted underline-offset-2 px-1 py-0.5 rounded-md transition-opacity hover:opacity-80',
+                mine ? 'bg-brand-fg/15 text-brand-fg' : 'bg-accent-soft text-accent-strong',
+              )}
+            >
+              <Icon className="w-3 h-3 shrink-0" aria-hidden />
+              <span>{seg.label}</span>
+            </button>
+          );
+        }
+        if (seg.type === 'ref') {
+          return (
+            <span key={i} className="font-semibold underline decoration-dotted underline-offset-2">
+              {seg.label}
+            </span>
+          );
+        }
+        if (seg.type === 'mention' && seg.value.length > 2) {
           return (
             <span
               key={i}
@@ -42,12 +79,12 @@ function RichBodyText({
                 mine ? 'bg-brand-fg/10 text-brand-fg' : 'bg-brand-soft text-brand',
               )}
             >
-              {part}
+              {seg.value}
             </span>
           );
         }
-        if (part.startsWith('#') && part.length > 2) {
-          const clean = part.slice(1).toLowerCase();
+        if (seg.type === 'tag' && seg.value.length > 2) {
+          const clean = seg.value.slice(1).toLowerCase();
           return (
             <button
               key={i}
@@ -58,11 +95,11 @@ function RichBodyText({
                 mine ? 'text-brand-fg' : 'text-brand',
               )}
             >
-              {part}
+              {seg.value}
             </button>
           );
         }
-        return <span key={i}>{part}</span>;
+        return <span key={i}>{seg.value}</span>;
       })}
     </span>
   );
@@ -196,6 +233,7 @@ export function ChatMessageBubble({
   onPin,
   onVotePoll,
   onTagClick,
+  onSendQuickPoll,
   selected = false,
   onSelect,
 }: {
@@ -212,10 +250,13 @@ export function ChatMessageBubble({
   onPin?: (messageId: string) => void;
   onVotePoll?: (messageId: string, optionId: string) => void;
   onTagClick?: (tag: string) => void;
+  onSendQuickPoll?: (event: Event) => void;
   selected?: boolean;
   onSelect?: () => void;
 }) {
   const { t } = useLanguage();
+  const navigate = useNavigate();
+  const openConditionsDeepLink = useUIStore((s) => s.openConditionsDeepLink);
   const [localSelected, setLocalSelected] = useState(false);
   const isSelected = onSelect ? selected : localSelected;
   const toggleSelect = onSelect ?? (() => setLocalSelected((v) => !v));
@@ -224,6 +265,41 @@ export function ChatMessageBubble({
   const [editText, setEditText] = useState(message.body);
   const [imgFallback, setImgFallback] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+
+  const handleOpenSmartRef = (ref: ChatSmartRef) => {
+    if (ref.kind === 'route' && ref.routePath) {
+      navigate(ref.routePath);
+      return;
+    }
+    if (ref.kind === 'event' && ref.eventId) {
+      navigate(`/events/${ref.eventId}`);
+      return;
+    }
+    if (ref.kind === 'group') {
+      navigate(ref.eventId ? `/events/${ref.eventId}` : '/chats');
+      return;
+    }
+    if (ref.kind === 'compare') {
+      openConditionsDeepLink({ compareIds: ref.eventIds, multiTab: 'compare' });
+      return;
+    }
+    if (ref.kind === 'day_combo') {
+      openConditionsDeepLink({ compareIds: ref.eventIds, multiTab: 'combo' });
+      return;
+    }
+    if (ref.kind === 'plan_b' && ref.eventId) {
+      openConditionsDeepLink({ eventId: ref.eventId, planB: true, pane: 1, sectionId: 'plan_b' });
+      return;
+    }
+    if (ref.eventId) {
+      const meta = aspectMetaByKind(ref.kind);
+      openConditionsDeepLink({
+        eventId: ref.eventId,
+        pane: meta?.pane ?? 1,
+        sectionId: ref.sectionId ?? meta?.sectionId,
+      });
+    }
+  };
 
   const isSystem = message.senderType === 'system';
 
@@ -322,7 +398,7 @@ export function ChatMessageBubble({
             >
               <span className="block text-2xs font-bold">{message.replyTo.senderName}</span>
               <span className="block text-xs truncate max-w-[200px]">
-                {message.replyTo.body}
+                {stripSmartRefMarkup(message.replyTo.body)}
               </span>
             </button>
           )}
@@ -442,7 +518,13 @@ export function ChatMessageBubble({
             message.type !== 'poll' &&
             message.media?.kind !== 'gif' &&
             message.media?.kind !== 'voice' && (
-              <RichBodyText text={message.body} mine={mine} onTagClick={onTagClick} />
+              <RichBodyText
+                text={message.body}
+                smartRefs={message.smartRefs}
+                mine={mine}
+                onTagClick={onTagClick}
+                onSmartRefClick={handleOpenSmartRef}
+              />
             )
           )}
 
@@ -558,6 +640,19 @@ export function ChatMessageBubble({
           )}
         </div>
       </div>
+
+      {/* SmartRef Interactive Mini-Cards */}
+      {message.smartRefs && message.smartRefs.length > 0 && (
+        <div className="mt-1 w-full max-w-[310px] space-y-1.5">
+          {message.smartRefs.map((ref) => (
+            <SmartRefMiniCard
+              key={ref.id}
+              smartRef={ref}
+              onSendPoll={onSendQuickPoll}
+            />
+          ))}
+        </div>
+      )}
 
       {/* Reaction chips */}
       {reactionEntries.length > 0 && (

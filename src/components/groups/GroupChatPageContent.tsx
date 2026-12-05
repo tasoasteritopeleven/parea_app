@@ -39,6 +39,7 @@ import type { ChatReplyRef } from "../../types/chat";
 import type { User } from "../../types";
 import { ChatMessageBubble } from "../chat/ChatMessageBubble";
 import { ChatComposerTools } from "../chat/ChatComposerTools";
+import { SmartLinkDiscoveryBanner } from "../chat/SmartLinkDiscoveryBanner";
 import { ChatStoriesStrip } from "../chat/ChatStoriesStrip";
 import { ChatCallModal } from "../chat/ChatCallModal";
 import { CallInProgressBar } from "../chat/CallInProgressBar";
@@ -63,6 +64,8 @@ import { showNightCoordinationTools, translateEventTag } from '../../lib/eventDi
 import { formatLocationArea } from '../../lib/eventDisplay';
 import { PhotoOrInitials } from '../common/PhotoOrInitials';
 import { EventCoverImg } from '../common/EventCoverImg';
+import { buildDatePollFromEvent, stripSmartRefMarkup } from '../../lib/smartLinks';
+import { cachedForecast } from '../../lib/conditions/weather';
 
 /** Room under the newest message so the floating chats button (desktop) never covers it. */
 const VIRTUOSO_SPACER = { Footer: () => <div aria-hidden className="h-2 md:h-14" /> };
@@ -148,6 +151,7 @@ export default function GroupChatPageContent() {
   const [showLeaveModal, setShowLeaveModal] = useState(false);
   const [showSearchMobile, setShowSearchMobile] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [smartLinkOpen, setSmartLinkOpen] = useState(false);
   const [isEphemeral, setIsEphemeral] = useState(true);
   const [showDisableEphemeralModal, setShowDisableEphemeralModal] =
     useState(false);
@@ -240,7 +244,7 @@ export default function GroupChatPageContent() {
         m.tags?.includes(tagFilter) ||
         m.text.toLowerCase().includes(`#${tagFilter}`),
       )
-      .filter((m) => m.text.toLowerCase().includes(searchQuery.toLowerCase()));
+      .filter((m) => stripSmartRefMarkup(m.text).toLowerCase().includes(searchQuery.toLowerCase()));
   }, [displayMessages, senderFilter, tagFilter, searchQuery]);
 
   const hasUserMessage = displayMessages.some((m) => m.senderId !== "system");
@@ -367,9 +371,33 @@ export default function GroupChatPageContent() {
               id: target.id,
               senderId: target.senderId,
               senderName: target.senderId === currentUser?.id ? t("Εσείς", "You") : msg.senderName,
-              body: target.body || (target.media ? `[${target.media.kind}]` : ""),
+              body: stripSmartRefMarkup(target.body) || (target.media ? `[${target.media.kind}]` : ""),
               type: target.type,
             })
+          }
+          onSendQuickPoll={
+            canSend && currentUser
+              ? (targetEv) => {
+                  const convId = conversationId ?? `conv_${group.id}`;
+                  const f =
+                    typeof targetEv.lat === 'number' && typeof targetEv.lng === 'number'
+                      ? cachedForecast(targetEv.lat, targetEv.lng)
+                      : null;
+                  const built = buildDatePollFromEvent({
+                    event: targetEv,
+                    forecast: f,
+                    isGreek: language === 'el',
+                  });
+                  sendRichMessage({
+                    conversationId: convId,
+                    senderId: currentUser.id,
+                    body: built.body,
+                    type: 'poll',
+                    poll: built.poll,
+                  });
+                  scrollToBottom();
+                }
+              : undefined
           }
           onJumpTo={(targetId) => {
             const idx = filteredMessages.findIndex((x) => x.id === targetId);
@@ -493,6 +521,23 @@ export default function GroupChatPageContent() {
                   </div>
 
                   <div className="ml-auto flex items-center gap-0.5 shrink-0">
+                  {canSend && (
+                    <button
+                      type="button"
+                      onClick={() => setSmartLinkOpen((v) => !v)}
+                      aria-expanded={smartLinkOpen}
+                      aria-label={t('Έξυπνες κάρτες & σύνδεσμοι (/)', 'Smart cards & links (/)')}
+                      title={t('Κάρτες «Πριν πας», Σύγκριση, Διαδρομή, Poll (/)', 'Before you go cards, Compare, Route, Poll (/)')}
+                      className={cn(
+                        "rounded-full transition-colors p-2 shrink-0",
+                        smartLinkOpen
+                          ? "bg-brand-soft text-brand"
+                          : "text-gray-400 hover:text-ink hover:bg-gray-100 dark:hover:bg-white/10",
+                      )}
+                    >
+                      <Link2 className="h-5 w-5" />
+                    </button>
+                  )}
                   <button
                     onClick={() => setShowSearchMobile(true)}
                     className="text-gray-400 hover:text-ink hover:bg-gray-100 dark:hover:bg-white/10 rounded-full transition-colors p-2 shrink-0"
@@ -548,6 +593,10 @@ export default function GroupChatPageContent() {
               </>
             )}
           </div>
+
+          {canSend && (
+            <SmartLinkDiscoveryBanner onOpenPicker={() => setSmartLinkOpen(true)} />
+          )}
 
           <CallInProgressBar conversationId={conversationId ?? `conv_${group.id}`} inCall={callMode !== null} onJoin={setCallMode} />
 
@@ -673,6 +722,9 @@ export default function GroupChatPageContent() {
               value={newMessage}
               onChange={setNewMessage}
               participants={groupMembersDetailed.filter((u) => u.id !== currentUser?.id).map((u) => ({ id: u.id, name: u.name }))}
+              contextEventId={event?.id}
+              smartLinkOpen={smartLinkOpen}
+              onSmartLinkOpenChange={setSmartLinkOpen}
               replyTo={replyTo}
               onClearReply={() => setReplyTo(null)}
               onSendText={(body, meta) => {
@@ -685,6 +737,7 @@ export default function GroupChatPageContent() {
                   replyTo: replyTo ?? undefined,
                   tags: meta.tags,
                   mentions: meta.mentions,
+                  smartRefs: meta.smartRefs,
                 });
                 const sendErr = chatSendError(sent);
                 if (sendErr) {

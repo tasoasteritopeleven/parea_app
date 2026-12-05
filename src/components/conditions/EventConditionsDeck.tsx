@@ -5,12 +5,15 @@ import { cn } from '../../lib/utils';
 import { isLiveCatalogEvent } from '../../lib/eventDisplay';
 import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 import type { EventCardImageDepth } from '../../lib/discoverCardImagePreview';
+import type { BackupEventSuggestion, PlanBTrigger } from '../../lib/conditions/backupPlan';
 import type { Event } from '../../types';
 import { useCoverTone } from '../../hooks/useCoverTone';
 import { useConditionsCoverTheme } from '../../hooks/useConditionsCoverTheme';
+import type { ConditionsSectionId } from '../../types/chat';
 import { ConditionsPhotoBackdrop } from './ConditionsPhotoBackdrop';
 import { EventConditionsPanel } from './EventConditionsPanel';
 import { EventConditionsExtendedPanel } from './EventConditionsExtendedPanel';
+import { PlanBCompareModal } from './PlanBCompareModal';
 
 interface EventConditionsDeckProps {
   event: Event;
@@ -27,6 +30,16 @@ interface EventConditionsDeckProps {
   overlayChrome?: boolean;
   /** When true, omits the inner rounded card frame & backdrop because the parent Modal renders the photo. */
   bare?: boolean;
+  /** Optional initial pane & section focus from a SmartRef deep link. */
+  initialPane?: 0 | 1;
+  focusSection?: ConditionsSectionId;
+  deepLinkNonce?: number;
+  /** Optional handler to open Plan B comparison inside the parent modal/sheet instead of a nested modal. */
+  onCompareBackups?: (
+    backups: BackupEventSuggestion[],
+    trigger: PlanBTrigger,
+    rainChance?: number | null,
+  ) => void;
 }
 
 const SWIPE_THRESHOLD_PX = 36;
@@ -60,6 +73,10 @@ export function EventConditionsDeck({
   className,
   overlayChrome = false,
   bare = false,
+  initialPane,
+  focusSection,
+  deepLinkNonce,
+  onCompareBackups,
 }: EventConditionsDeckProps) {
   const { t } = useLanguage();
   const { depth: storedDepth } = useDiscoverCardImageDepth();
@@ -78,9 +95,34 @@ export function EventConditionsDeck({
       ? coverTone
       : undefined;
 
-  const [activePane, setActivePane] = useState<0 | 1>(0);
+  const [activePane, setActivePane] = useState<0 | 1>(initialPane ?? 0);
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+
+  useEffect(() => {
+    if (deepLinkNonce && initialPane !== undefined) {
+      setActivePane(initialPane);
+      setDragOffset(0);
+      setIsDragging(false);
+    }
+  }, [deepLinkNonce, initialPane]);
+  const [localPlanB, setLocalPlanB] = useState<{
+    backups: BackupEventSuggestion[];
+    trigger: PlanBTrigger;
+    rainChance?: number | null;
+  } | null>(null);
+
+  const handleCompareBackups = (
+    backups: BackupEventSuggestion[],
+    trigger: PlanBTrigger,
+    rainChance?: number | null,
+  ) => {
+    if (onCompareBackups) {
+      onCompareBackups(backups, trigger, rainChance);
+    } else {
+      setLocalPlanB({ backups, trigger, rainChance });
+    }
+  };
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const activePaneRef = useRef<0 | 1>(activePane);
@@ -252,7 +294,15 @@ export function EventConditionsDeck({
       data-cover-presentation={isPhotoBand ? 'photo-band' : 'sampled'}
     >
       {/* Real event cover photo fills the widget with no padded gap */}
-      {!bare && <ConditionsPhotoBackdrop event={event} depth={depth} grayscale={isCancelled} tone={coverTone} />}
+      {!bare && (
+        <ConditionsPhotoBackdrop
+          event={event}
+          depth={depth}
+          grayscale={isCancelled}
+          tone={coverTone}
+          presentation={isPhotoBand ? 'photo-band' : 'sampled'}
+        />
+      )}
 
       <div
         className={cn(
@@ -346,6 +396,7 @@ export function EventConditionsDeck({
                 onPhotoFooter={photoType}
                 coverTone={sheetTone}
                 onOpenExtended={() => goTo(1)}
+                onCompareBackups={handleCompareBackups}
               />
             </div>
 
@@ -359,7 +410,15 @@ export function EventConditionsDeck({
                 activePane !== 1 && !isDragging && 'h-0 overflow-hidden pointer-events-none',
               )}
             >
-              <EventConditionsExtendedPanel event={event} compact={compact} onPhotoFooter={photoType} coverTone={sheetTone} />
+              <EventConditionsExtendedPanel
+                event={event}
+                compact={compact}
+                onPhotoFooter={photoType}
+                coverTone={sheetTone}
+                focusSection={focusSection}
+                deepLinkNonce={deepLinkNonce}
+                onCompareBackups={handleCompareBackups}
+              />
             </div>
           </div>
         </div>
@@ -441,6 +500,17 @@ export function EventConditionsDeck({
 
         {footer ? <div>{footer}</div> : null}
       </div>
+
+      {localPlanB && (
+        <PlanBCompareModal
+          open
+          onClose={() => setLocalPlanB(null)}
+          anchorEvent={event}
+          backups={localPlanB.backups}
+          trigger={localPlanB.trigger}
+          rainChance={localPlanB.rainChance}
+        />
+      )}
     </div>
   );
 }

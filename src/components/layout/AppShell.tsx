@@ -1,4 +1,4 @@
-﻿import React, { ReactNode, Suspense, lazy, useEffect, useState } from 'react';
+import React, { ReactNode, Suspense, lazy, useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useUIStore } from '../../store/uiStore';
 import { Toaster, toast } from 'sonner';
@@ -34,6 +34,9 @@ const CopilotPanel = lazy(() =>
   import('../copilot/CopilotPanel').then((m) => ({ default: m.CopilotPanel })),
 );
 const PlansFormingSidebar = lazy(() => import('../buddySeek/PlansFormingSidebar').then((m) => ({ default: m.PlansFormingSidebar })));
+const GlobalWeatherSheet = lazy(() =>
+  import('../conditions/WeatherSheet').then((m) => ({ default: m.WeatherSheet })),
+);
 import { DESKTOP_DOCK_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { useWallUnreadCount } from '../../hooks/useWallUnreadCount';
 import { useLiveCatalogDates } from '../../hooks/useLiveCatalogDates';
@@ -637,7 +640,19 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
       <PlansFormingSheetGate />
       <PopupChatRoot />
+      <GlobalConditionsSheetGate />
       <Toaster position="top-right" richColors closeButton />
     </div>
+  );
+}
+
+function GlobalConditionsSheetGate() {
+  const target = useUIStore((s) => s.conditionsDeepLink);
+  const clear = useUIStore((s) => s.clearConditionsDeepLink);
+  if (!target) return null;
+  return (
+    <Suspense fallback={null}>
+      <GlobalWeatherSheet open={Boolean(target)} onClose={clear} initialTarget={target} />
+    </Suspense>
   );
 }

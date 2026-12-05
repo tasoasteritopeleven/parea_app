@@ -65,7 +65,9 @@ describe('«Πριν πας» photo sheet', () => {
 
     const backdrop = document.querySelector('[data-conditions-backdrop]');
     expect(backdrop?.getAttribute('data-conditions-backdrop')).toBe('full');
+    expect(backdrop?.getAttribute('data-cover-presentation')).toBe('sampled');
     expect(backdrop?.className).toMatch(/\binset-0\b/);
+    expect(modal?.querySelector('h2')?.className).toMatch(/text-white|text-ink/);
     unmount();
   });
 

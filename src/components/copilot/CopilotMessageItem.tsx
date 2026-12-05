@@ -23,6 +23,11 @@ import { formatEventLine } from '../../ai/actions';
 import { explainEventMatch } from '../../lib/matchingExplain';
 import { trackEvent } from '../../lib/analytics';
 import { EventCoverImg } from '../common/EventCoverImg';
+import { useUIStore } from '../../store/uiStore';
+import { aspectMetaByKind, parseRichSegments } from '../../lib/smartLinks';
+import type { ChatSmartRef } from '../../types/chat';
+import { iconForSmartRefKind } from '../chat/SmartLinkPalette';
+import { SmartRefMiniCard } from '../chat/SmartRefMiniCard';
 
 /** Minimal, safe rendering of model text (no HTML): strips markdown emphasis, keeps bullets. */
 function cleanModelText(text: string): string {
@@ -32,6 +37,47 @@ function cleanModelText(text: string): string {
     .replace(/^\s*[-*]\s+/gm, '• ')
     .replace(/^#+\s*/gm, '')
     .trim();
+}
+
+function CopilotRichText({
+  text,
+  smartRefs,
+  isUser,
+  onOpenRef,
+}: {
+  text: string;
+  smartRefs?: ChatSmartRef[];
+  isUser: boolean;
+  onOpenRef: (ref: ChatSmartRef) => void;
+}) {
+  const segments = parseRichSegments(text, smartRefs);
+  return (
+    <>
+      {segments.map((seg, idx) => {
+        if (seg.type === 'ref' && seg.smartRef) {
+          const Icon = iconForSmartRefKind(seg.smartRef.kind);
+          const ref = seg.smartRef;
+          return (
+            <button
+              key={`r_${idx}`}
+              type="button"
+              onClick={() => onOpenRef(ref)}
+              className={cn(
+                'mx-0.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-semibold underline decoration-dotted underline-offset-2 transition-colors',
+                isUser
+                  ? 'bg-white/15 text-accent-fg hover:bg-white/25'
+                  : 'bg-accent-soft text-accent hover:bg-accent/20',
+              )}
+            >
+              <Icon className="h-3 w-3 shrink-0" aria-hidden />
+              <span>{seg.label ?? seg.value}</span>
+            </button>
+          );
+        }
+        return <span key={`t_${idx}`}>{seg.label ?? seg.value}</span>;
+      })}
+    </>
+  );
 }
 
 const VOTES_KEY = 'nakamas.copilotVotes';
@@ -202,14 +248,59 @@ function EventResult({ eventId, index, onNavigate }: { eventId: string; index: n
 export function CopilotMessageItem({ message, onNavigate }: { message: CopilotMessage; onNavigate: () => void }) {
   const { t, language } = useLanguage();
   const navigate = useNavigate();
+  const openConditionsDeepLink = useUIStore((s) => s.openConditionsDeepLink);
   const lang = message.lang ?? language;
   const pick = (el?: string, en?: string) => (lang === 'en' ? en ?? el : el ?? en) ?? '';
+
+  const handleOpenRef = (ref: ChatSmartRef) => {
+    if (ref.kind === 'route' && ref.routePath) {
+      navigate(ref.routePath);
+      onNavigate();
+      return;
+    }
+    if (ref.kind === 'event' && ref.eventId) {
+      navigate(`/events/${ref.eventId}`);
+      onNavigate();
+      return;
+    }
+    if (ref.kind === 'group') {
+      navigate(ref.groupId ? `/chat/${ref.groupId}` : ref.eventId ? `/events/${ref.eventId}` : '/chats');
+      onNavigate();
+      return;
+    }
+    if (ref.kind === 'compare' || ref.kind === 'day_combo') {
+      openConditionsDeepLink({
+        compareIds: ref.eventIds?.length ? ref.eventIds : ref.eventId ? [ref.eventId] : [],
+        multiTab: ref.kind === 'day_combo' ? 'combo' : 'compare',
+      });
+      return;
+    }
+    if (ref.kind === 'plan_b') {
+      openConditionsDeepLink({
+        eventId: ref.eventId,
+        compareIds: ref.eventIds,
+        planB: true,
+      });
+      return;
+    }
+    const meta = aspectMetaByKind(ref.kind);
+    openConditionsDeepLink({
+      eventId: ref.eventId,
+      pane: meta?.pane ?? 1,
+      sectionId: ref.sectionId ?? meta?.sectionId,
+    });
+  };
 
   if (message.role === 'user') {
     return (
       <div className="flex justify-end">
         <p className="max-w-[85%] whitespace-pre-line rounded-2xl rounded-br-md bg-accent px-3.5 py-2 text-sm text-accent-fg">
-          {message.text}
+          <CopilotRichText
+            text={message.text ?? ''}
+            smartRefs={message.smartRefs}
+            isUser
+            onOpenRef={handleOpenRef}
+          />
         </p>
       </div>
     );
@@ -296,8 +387,25 @@ export function CopilotMessageItem({ message, onNavigate }: { message: CopilotMe
               message.error ? 'border-red-200 bg-red-50 text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200' : 'border-border bg-surface text-ink',
             )}
           >
-            {body}
+            <CopilotRichText
+              text={body}
+              smartRefs={message.smartRefs}
+              isUser={false}
+              onOpenRef={handleOpenRef}
+            />
           </p>
+        )}
+        {message.smartRefs && message.smartRefs.length > 0 && (
+          <div className="space-y-1.5">
+            {message.smartRefs.map((ref) => (
+              <SmartRefMiniCard
+                key={ref.id}
+                smartRef={ref}
+                canForwardToGroup
+                onBeforeNavigate={onNavigate}
+              />
+            ))}
+          </div>
         )}
         {message.eventIds && message.eventIds.length > 0 && (
           <ol className="space-y-2 pl-1.5 pt-1" aria-label={t('Αποτελέσματα', 'Results')}>

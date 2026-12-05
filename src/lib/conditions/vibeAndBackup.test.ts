@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Event, Group } from '../../types';
-import { findBackupEvents, formatBackupSwitchPoll } from './backupPlan';
+import {
+  detectPlanBTrigger,
+  findBackupEvents,
+  formatBackupSwitchPoll,
+  formatPlanBComparisonPoll,
+  selectPlanBCompareEvents,
+} from './backupPlan';
 import { inferEventVibeEnergy, matchUserVibeProfile } from './vibeFit';
 
 const makeEvent = (overrides: Partial<Event>): Event => ({
@@ -70,8 +76,38 @@ describe('Vibe & Energy Fit', () => {
   });
 });
 
-describe('Automatic Plan B Backup Switch', () => {
-  it('ranks nearby same-day indoor events above far outdoor events and formats a 1-tap group switch poll', () => {
+describe('Automatic Plan B Backup Switch & Auto-Compare', () => {
+  it('detects cancelled and outdoor-rain triggers while ignoring dry outdoor or indoor-rain events', () => {
+    const outdoor = makeEvent({ id: 'e_o', status: 'active' });
+    const cancelled = makeEvent({ id: 'e_c', status: 'cancelled' });
+    const rainyHour = {
+      time: '2026-12-20T18:00',
+      tempC: 14,
+      feelsC: 13,
+      rainChance: 80,
+      rainMm: 3.2,
+      windKmh: 18,
+      code: 63,
+      isDay: true,
+    };
+    const dryHour = {
+      time: '2026-12-20T18:00',
+      tempC: 21,
+      feelsC: 21,
+      rainChance: 10,
+      rainMm: 0,
+      windKmh: 8,
+      code: 1,
+      isDay: true,
+    };
+
+    expect(detectPlanBTrigger({ event: cancelled, setting: 'indoor', hour: dryHour })).toBe('cancelled');
+    expect(detectPlanBTrigger({ event: outdoor, setting: 'outdoor', hour: rainyHour })).toBe('weather');
+    expect(detectPlanBTrigger({ event: outdoor, setting: 'indoor', hour: rainyHour })).toBeNull();
+    expect(detectPlanBTrigger({ event: outdoor, setting: 'outdoor', hour: dryHour })).toBeNull();
+  });
+
+  it('ranks same-day/same-time indoor nearby events first and formats both single and multi-option Plan B polls', () => {
     const outdoorAnchor = makeEvent({
       id: 'e_out',
       title: 'Υπαίθριο Πικνίκ Θησείο',
@@ -83,7 +119,7 @@ describe('Automatic Plan B Backup Switch', () => {
       tags: ['outdoor', 'picnic'],
     });
 
-    const indoorNearby = makeEvent({
+    const indoorSameSlot = makeEvent({
       id: 'e_in_near',
       title: 'Επιτραπέζια σε ζεστό καφέ',
       category: 'Board Games',
@@ -94,6 +130,19 @@ describe('Automatic Plan B Backup Switch', () => {
       lat: 37.975,
       lng: 23.724,
       tags: ['indoor', 'boardgames'],
+    });
+
+    const indoorSameDayLater = makeEvent({
+      id: 'e_in_late',
+      title: 'Jazz Βραδιά στο Γκάζι',
+      category: 'Music',
+      date: '2026-12-20',
+      time: '22:30',
+      locationArea: 'Γκάζι',
+      exactLocation: 'Indoor Jazz Club',
+      lat: 37.978,
+      lng: 23.714,
+      tags: ['indoor', 'jazz'],
     });
 
     const outdoorFar = makeEvent({
@@ -111,24 +160,58 @@ describe('Automatic Plan B Backup Switch', () => {
     const groups: Group[] = [];
     const backups = findBackupEvents({
       anchor: outdoorAnchor,
-      allEvents: [outdoorAnchor, outdoorFar, indoorNearby],
+      allEvents: [outdoorAnchor, outdoorFar, indoorSameDayLater, indoorSameSlot],
       groups,
-      limit: 2,
+      limit: 3,
     });
 
-    expect(backups).toHaveLength(2);
+    expect(backups).toHaveLength(3);
     expect(backups[0].event.id).toBe('e_in_near');
     expect(backups[0].setting).toBe('indoor');
     expect(backups[0].sameDay).toBe(true);
+    expect(backups[0].sameTimeSlot).toBe(true);
+    expect(backups[0].reasonEl).toContain('ίδια μέρα & ώρα');
 
-    const poll = formatBackupSwitchPoll({
+    // Weather compare keeps original + up to 3 backups; cancelled compare focuses on live backups
+    const weatherList = selectPlanBCompareEvents(outdoorAnchor, backups, 'weather');
+    expect(weatherList[0].id).toBe('e_out');
+    expect(weatherList).toHaveLength(4);
+
+    const cancelledList = selectPlanBCompareEvents(outdoorAnchor, backups, 'cancelled');
+    expect(cancelledList.some((e) => e.id === 'e_out')).toBe(false);
+    expect(cancelledList).toHaveLength(3);
+
+    const singlePoll = formatBackupSwitchPoll({
       originalTitle: outdoorAnchor.title,
       backup: backups[0],
       trigger: 'weather',
       whenLabel: 'Κυρ 19:00',
       isGreek: true,
     });
-    expect(poll.question).toContain('Επιτραπέζια σε ζεστό καφέ');
-    expect(poll.options).toHaveLength(3);
+    expect(singlePoll.question).toContain('Επιτραπέζια σε ζεστό καφέ');
+    expect(singlePoll.options).toHaveLength(3);
+
+    const multiPoll = formatPlanBComparisonPoll({
+      originalTitle: outdoorAnchor.title,
+      backups: backups.slice(0, 2),
+      trigger: 'weather',
+      rainChance: 80,
+      formatWhen: (ev) => `${ev.date} ${ev.time}`,
+      isGreek: true,
+    });
+    expect(multiPoll.question).toContain('Αλλαγή πλάνου');
+    expect(multiPoll.body).toContain('Βροχή (80%)');
+    expect(multiPoll.options).toHaveLength(3); // 2 alternatives + stick with original
+    expect(multiPoll.options[2]).toContain('Μένουμε στο αρχικό πλάνο');
+
+    const cancelledPoll = formatPlanBComparisonPoll({
+      originalTitle: outdoorAnchor.title,
+      backups: backups.slice(0, 2),
+      trigger: 'cancelled',
+      formatWhen: (ev) => `${ev.date} ${ev.time}`,
+      isGreek: true,
+    });
+    expect(cancelledPoll.options[2]).toContain('Αναβολή για άλλη μέρα');
   });
 });
+

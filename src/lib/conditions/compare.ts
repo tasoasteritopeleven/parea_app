@@ -1,12 +1,13 @@
 import { getEventDateRange } from '../eventCalendarExport';
 import { isLiveCatalogEvent } from '../eventDisplay';
 import { parseDurationHours } from '../miniOutings';
-import type { Event, Group } from '../../types';
+import type { Event, Group, User } from '../../types';
 import { isWet, rainAdjustedLeaveBy } from './advice';
 import { eventAttendance } from './attendance';
 import { computeEventReadiness } from './readiness';
 import { eventSetting, type EventSetting } from './setting';
 import { leaveBy, trafficLevel, typicalTrafficFactor, type TrafficLevel, type TravelEstimate } from './traffic';
+import { estimateOutingCost, formatEuroRange, type OutingCostBreakdown } from './outingCost';
 import { forecastAt, worstHourBetween, type Forecast, type WeatherHour } from './weather';
 
 export const MAX_COMPARE_EVENTS = 4;
@@ -51,6 +52,7 @@ export interface ComparedEventMetrics {
   prep: EventPrepProfile;
   attendance: ReturnType<typeof eventAttendance>;
   priceEur: number;
+  outingCost: OutingCostBreakdown;
   scores: {
     weather: number;
     commute: number;
@@ -245,14 +247,13 @@ const PRIORITY_WEIGHTS: Record<
   cost: { weather: 0.16, commute: 0.16, prep: 0.14, crowd: 0.1, cost: 0.44 },
 };
 
-function computeCostScore(event: Event): number {
-  const price = event.isPaid ? Math.max(0, Number(event.price) || 0) : 0;
-  if (price <= 0) return 100;
-  if (price <= 8) return 82;
-  if (price <= 15) return 68;
-  if (price <= 25) return 54;
-  if (price <= 45) return 40;
-  return 26;
+function computeCostScore(totalMidEur: number): number {
+  if (totalMidEur <= 4) return 100;
+  if (totalMidEur <= 9) return 90;
+  if (totalMidEur <= 16) return 76;
+  if (totalMidEur <= 26) return 58;
+  if (totalMidEur <= 42) return 42;
+  return 24;
 }
 
 function bestIdsBy(
@@ -268,13 +269,20 @@ function bestIdsBy(
   return new Set(active.filter((i) => getter(i) === max).map((i) => i.event.id));
 }
 
+export interface CompareOptions {
+  origin?: { lat: number; lng: number } | null;
+  users?: User[];
+  selfUserId?: string | null;
+}
+
 /**
  * Evaluates and ranks 2–4 events across live weather, commute/traffic,
- * required gear/prep, cost, and attendance momentum.
+ * required gear/prep, real outing cost, and attendance momentum.
  */
 export function buildEventComparison(
   inputs: CompareEventInput[],
   priority: ComparePriority = 'balanced',
+  options: CompareOptions = {},
 ): ComparisonSummary {
   const weights = PRIORITY_WEIGHTS[priority];
 
@@ -324,7 +332,16 @@ export function buildEventComparison(
     const crowdScore = cancelled ? 0 : clamp(rawCrowd - soldOutPenalty);
 
     const priceEur = event.isPaid ? Math.max(0, Number(event.price) || 0) : 0;
-    const costScore = cancelled ? 0 : computeCostScore(event);
+    const outingCost = estimateOutingCost({
+      event,
+      travel,
+      origin: options.origin ?? null,
+      start,
+      groups,
+      users: options.users ?? [],
+      selfUserId: options.selfUserId ?? null,
+    });
+    const costScore = cancelled ? 0 : computeCostScore(outingCost.totalMid);
 
     const overall = cancelled
       ? 0
@@ -350,6 +367,7 @@ export function buildEventComparison(
       prep,
       attendance,
       priceEur,
+      outingCost,
       scores: {
         weather: weatherScore,
         commute: commuteScore,
@@ -421,9 +439,11 @@ export function buildEventComparison(
         });
       }
       if (best.cost.has(winner.event.id)) {
+        const rangeEl = formatEuroRange(winner.outingCost.totalMin, winner.outingCost.totalMax, true);
+        const rangeEn = formatEuroRange(winner.outingCost.totalMin, winner.outingCost.totalMax, false);
         winner.reasons.push({
-          el: winner.priceEur === 0 ? 'Δωρεάν είσοδος' : 'Πιο οικονομική',
-          en: winner.priceEur === 0 ? 'Free entry' : 'Lower cost',
+          el: `Χαμηλότερο κόστος (${rangeEl})`,
+          en: `Lower real cost (${rangeEn})`,
         });
       }
       if (winner.reasons.length === 0) {

@@ -10,6 +10,7 @@ import { parseDurationHours } from '../miniOutings';
 import type { Event } from '../../types';
 import { isWet, rainDelayMinutes } from './advice';
 import { inferEventPrepProfile, type PrepItem } from './compare';
+import { estimateComboOutingCost } from './outingCost';
 import { eventSetting, type EventSetting } from './setting';
 import {
   estimateTravel,
@@ -69,6 +70,8 @@ export interface DayComboPlan {
   totalTransitMinutes: number;
   totalTransitKm: number;
   combinedCostEur: number;
+  estimatedTotalMinEur: number;
+  estimatedTotalMaxEur: number;
   daySpanStart: Date | null;
   daySpanEnd: Date | null;
   combinedGear: PrepItem[];
@@ -293,7 +296,11 @@ export function buildDayComboPlan(
 
   const totalTransitMinutes = sameDayLegs.reduce((acc, l) => acc + l.effectiveTransitMinutes, 0);
   const totalTransitKm = sameDayLegs.reduce((acc, l) => acc + (l.travel?.km ?? 0), 0);
-  const combinedCostEur = stops.reduce((acc, s) => acc + s.priceEur, 0);
+  const comboCost = estimateComboOutingCost({
+    events: stops.map((s) => s.event),
+    legTravels: sameDayLegs.map((l) => l.travel),
+  });
+  const combinedCostEur = comboCost.ticketsTotalEur;
 
   // Unified packing list across all stops (deduplicated, drops generic "no gear" if specific gear exists)
   const gearMap = new Map<string, PrepItem>();
@@ -363,6 +370,8 @@ export function buildDayComboPlan(
     totalTransitMinutes,
     totalTransitKm,
     combinedCostEur,
+    estimatedTotalMinEur: comboCost.totalMin,
+    estimatedTotalMaxEur: comboCost.totalMax,
     daySpanStart: stops[0]?.start ?? null,
     daySpanEnd: stops[stops.length - 1]?.end ?? null,
     combinedGear,

@@ -39,6 +39,20 @@ import { eventStartMs } from '../store/outingsSlice';
 import { notificationsForUser } from '../lib/notificationsUtil';
 import { formatEur } from '../lib/money';
 import { countNoun } from '../lib/plural';
+import { isLiveCatalogEvent } from '../lib/eventDisplay';
+import { useUIStore } from '../store/uiStore';
+import { cachedForecast } from '../lib/conditions/weather';
+import { findBackupEvents } from '../lib/conditions/backupPlan';
+import {
+  buildEventEntitySmartRef,
+  buildMultiEventSmartRef,
+  buildPlanBSmartRef,
+  buildRouteSmartRef,
+  buildSmartRefForEventAspect,
+  computeSmartRefSnapshot,
+  encodeSmartRefToken,
+} from '../lib/smartLinks';
+import type { ChatSmartRef, ChatSmartRefKind } from '../types/chat';
 
 /** The wall store loads on demand so the first page (login) never ships wall code. */
 const loadWallStore = () => import('../store/wallStore').then((m) => m.useWallStore);
@@ -2040,6 +2054,173 @@ const inviteFriendsAction: CopilotAction = {
   },
 };
 
+const SMART_REF_KINDS = [
+  'conditions_card',
+  'conditions_weather',
+  'conditions_traffic',
+  'conditions_route',
+  'conditions_transport',
+  'conditions_cost',
+  'conditions_checklist',
+  'conditions_vibe',
+  'conditions_attendance',
+  'conditions_dates',
+  'compare',
+  'day_combo',
+  'plan_b',
+  'event',
+  'route',
+] as const;
+
+const inspectWidgetRefAction: CopilotAction = {
+  name: 'inspect_widget_ref',
+  description:
+    'Inspect live «Before you go» metrics (weather, traffic, route/map, transport/parking/carpool, total outing cost, prep checklist, social vibe & energy, live attendance, alternative dates), multi-event compare, day combo plan, or Plan B backup. Returns an interactive smart card with 1-tap open & group forwarding.',
+  risk: 'safe',
+  parameters: OBJ(
+    {
+      kind: S('Smart card / aspect kind.', { enum: [...SMART_REF_KINDS] }),
+      event: EVENT_REF,
+      eventIds: {
+        type: 'ARRAY',
+        items: S('Event id or partial title for compare / day_combo.'),
+        description: 'Optional list of 2-4 events for compare or day_combo.',
+      },
+      route: S('App route id or path when kind="route".'),
+      openWidget: B('True only if the user explicitly asked to open the widget modal on screen.'),
+    },
+    ['kind'],
+  ),
+  run: (args, rt) => {
+    const s = state();
+    const rawKind = str(args.kind);
+    const kind: ChatSmartRefKind = (SMART_REF_KINDS as readonly string[]).includes(rawKind ?? '')
+      ? (rawKind as ChatSmartRefKind)
+      : 'conditions_card';
+
+    let ref: ChatSmartRef;
+    let anchor: Event | null = null;
+
+    if (kind === 'route') {
+      const routeQuery = str(args.route) ?? 'home';
+      const route =
+        routeById(routeQuery) ??
+        APP_ROUTES.find((r) => r.path === routeQuery) ??
+        APP_ROUTES[0];
+      ref = buildRouteSmartRef(route);
+      if (bool(args.openWidget)) rt.navigate(route.path);
+    } else if (kind === 'compare' || kind === 'day_combo') {
+      const picked: Event[] = [];
+      const pushUnique = (e: Event | null | undefined) => {
+        if (e && !picked.some((x) => x.id === e.id)) picked.push(e);
+      };
+      if (Array.isArray(args.eventIds)) {
+        for (const item of args.eventIds) {
+          pushUnique(resolveEvent(item, rt));
+        }
+      }
+      if (args.event !== undefined && args.event !== null && String(args.event).trim()) {
+        pushUnique(resolveEvent(args.event, rt));
+      }
+      if (picked.length < 2) {
+        if (rt.currentEventId) pushUnique(s.events.find((e) => e.id === rt.currentEventId));
+        pushUnique(nextMyGroup()?.event);
+        for (const id of rt.lastEventIds) {
+          if (picked.length >= 2) break;
+          pushUnique(s.events.find((e) => e.id === id));
+        }
+        for (const e of s.events.filter(isLiveCatalogEvent)) {
+          if (picked.length >= 2) break;
+          pushUnique(e);
+        }
+      }
+      if (picked.length < 2) {
+        return fail(
+          'Χρειάζομαι τουλάχιστον 2 εκδηλώσεις για σύγκριση ή πλάνο ημέρας.',
+          'I need at least 2 events to compare or build a day combo.',
+        );
+      }
+      anchor = picked[0];
+      ref = buildMultiEventSmartRef(picked.slice(0, 4), kind);
+    } else {
+      const hasExplicit = args.event !== undefined && args.event !== null && String(args.event).trim() !== '';
+      anchor =
+        (hasExplicit ? resolveEvent(args.event, rt) : resolveEvent(undefined, rt)) ??
+        nextMyGroup()?.event ??
+        s.events.find(isLiveCatalogEvent) ??
+        s.events[0] ??
+        null;
+      if (!anchor) return notFoundEvent();
+
+      if (kind === 'plan_b') {
+        const backups = findBackupEvents({
+          anchor,
+          allEvents: s.events,
+          groups: s.groups,
+          limit: 3,
+        }).map((b) => b.event);
+        ref = buildPlanBSmartRef(anchor, backups);
+      } else if (kind === 'event') {
+        ref = buildEventEntitySmartRef(anchor);
+      } else {
+        ref = buildSmartRefForEventAspect(anchor, kind);
+      }
+    }
+
+    const forecast =
+      anchor && typeof anchor.lat === 'number' && typeof anchor.lng === 'number'
+        ? cachedForecast(anchor.lat, anchor.lng)
+        : null;
+
+    const snapEl = computeSmartRefSnapshot({
+      ref,
+      events: s.events,
+      groups: s.groups,
+      users: s.users,
+      selfUser: s.currentUser,
+      forecast,
+      origin: null,
+      travel: null,
+      isGreek: true,
+    });
+    const snapEn = computeSmartRefSnapshot({
+      ref,
+      events: s.events,
+      groups: s.groups,
+      users: s.users,
+      selfUser: s.currentUser,
+      forecast,
+      origin: null,
+      travel: null,
+      isGreek: false,
+    });
+
+    if (bool(args.openWidget) && snapEl.deepLinkTarget) {
+      useUIStore.getState().openConditionsDeepLink(snapEl.deepLinkTarget);
+    }
+
+    const tokEl = encodeSmartRefToken(ref, true);
+    const tokEn = encodeSmartRefToken(ref, false);
+    const bulletsEl = snapEl.bullets.slice(0, 3).map((b) => `• ${b}`).join('\n');
+    const bulletsEn = snapEn.bullets.slice(0, 3).map((b) => `• ${b}`).join('\n');
+
+    return {
+      ok: true,
+      el: `${tokEl}\n${snapEl.headline}${bulletsEl ? `\n${bulletsEl}` : ''}`,
+      en: `${tokEn}\n${snapEn.headline}${bulletsEn ? `\n${bulletsEn}` : ''}`,
+      smartRefs: [ref],
+      data: {
+        kind: ref.kind,
+        eventId: ref.eventId,
+        eventIds: ref.eventIds,
+        title: snapEn.title,
+        headline: snapEn.headline,
+        bullets: snapEn.bullets,
+      },
+    };
+  },
+};
+
 export const COPILOT_ACTIONS: CopilotAction[] = [
   navigateAction,
   searchAction,
@@ -2093,6 +2274,7 @@ export const COPILOT_ACTIONS: CopilotAction[] = [
   openCollectionAction,
   summarizeStandingAction,
   inviteFriendsAction,
+  inspectWidgetRefAction,
 ];
 
 export function getAction(name: string): CopilotAction | undefined {

@@ -59,6 +59,11 @@ describe('ConditionsPhotoBackdrop presentations', () => {
     expect(backdrop.className).toContain('inset-x-0');
     expect(backdrop.className).toContain('top-0');
     expect(backdrop.className).not.toMatch(/(?:^| )inset-0(?: |$)/);
+    const veil = Array.from(backdrop.querySelectorAll('div')).find((el) =>
+      el.className.includes('from-black/65'),
+    );
+    expect(veil).toBeTruthy();
+    expect(veil?.className).toMatch(/to-black\/60/);
     unmount();
   });
 });

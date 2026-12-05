@@ -78,8 +78,19 @@ export function ConditionsPhotoBackdrop({
 
       {photoBand ? (
         <>
-          <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/20 to-transparent" />
+          {/* Animus photo-band: fixed dark veil + white type, with a feather into the card on partial depths. */}
+          <div
+            className={cn(
+              'absolute inset-0',
+              isFull
+                ? 'bg-gradient-to-b from-black/65 via-black/30 to-black/60'
+                : 'bg-gradient-to-b from-black/65 via-black/25 to-transparent',
+            )}
+          />
           <div className="absolute inset-0 bg-black/25" />
+          {!isFull && (
+            <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-surface-raised via-surface-raised/75 to-transparent" />
+          )}
         </>
       ) : (
         <>

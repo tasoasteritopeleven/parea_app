@@ -1,5 +1,7 @@
 /** Core contracts for the Nakamas AI copilot (Φ23). */
 
+import type { ChatSmartRef } from '../types/chat';
+
 export type AiLang = 'el' | 'en';
 
 /**
@@ -44,6 +46,8 @@ export interface ActionResult {
   en: string;
   /** Events to render as result cards under the message. */
   eventIds?: string[];
+  /** Interactive SmartRef mini-cards to render under the message. */
+  smartRefs?: ChatSmartRef[];
   /** Reverts the effect (kept in memory only; not persisted). */
   undo?: () => void;
   /** Compact structured payload returned to the model as functionResponse. */

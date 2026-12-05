@@ -13,6 +13,17 @@ import {
   type ChatHatStyle,
 } from '../lib/chatHatStyles';
 import { MAX_CUSTOM_CHAT_HATS, MAX_CUSTOM_HAT_DATA_URL_CHARS } from '../lib/prepareChatHatImage';
+import type { ConditionsSectionId } from '../types/chat';
+
+export interface ConditionsDeepLinkTarget {
+  requestId: number;
+  eventId?: string;
+  compareIds?: string[];
+  multiTab?: 'compare' | 'combo';
+  planB?: boolean;
+  pane?: 0 | 1;
+  sectionId?: ConditionsSectionId;
+}
 
 interface UIState {
   sideNavCollapsed: boolean;
@@ -49,6 +60,10 @@ interface UIState {
   /** Normalized chat-hat screen position. Null keeps the default corner. */
   chatHatPos: ChatHatAnchor | null;
   setChatHatPos: (pos: ChatHatAnchor | null) => void;
+  /** Runtime deep-link request to open the global «Πριν πας» / Compare sheet to an exact section. */
+  conditionsDeepLink: ConditionsDeepLinkTarget | null;
+  openConditionsDeepLink: (target: Omit<ConditionsDeepLinkTarget, 'requestId'>) => void;
+  clearConditionsDeepLink: () => void;
 }
 
 export const useUIStore = create<UIState>()(
@@ -81,6 +96,15 @@ export const useUIStore = create<UIState>()(
       chatHatPos: null,
       setChatHatPos: (chatHatPos) =>
         set({ chatHatPos: chatHatPos && isChatHatAnchor(chatHatPos) ? chatHatPos : null }),
+      conditionsDeepLink: null,
+      openConditionsDeepLink: (target) =>
+        set({
+          conditionsDeepLink: {
+            ...target,
+            requestId: Date.now() + Math.random(),
+          },
+        }),
+      clearConditionsDeepLink: () => set({ conditionsDeepLink: null }),
       setChatHatStyle: (chatHatStyle) =>
         set((s) => ({
           chatHatStyle,

@@ -1,7 +1,7 @@
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
-import { ArrowUp, Bot, Cloud, Cpu, Mic, MicOff, Trash2, X } from 'lucide-react';
+import { ArrowUp, Bot, Cloud, Cpu, Link2, Mic, MicOff, Sparkles, Trash2, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useLanguage } from '../../lib/i18n';
 import { useStore } from '../../store';
@@ -13,6 +13,19 @@ import { useSpeechInput } from '../../hooks/useSpeechInput';
 import { useOverlayBehavior } from '../../hooks/useOverlayBehavior';
 import { DESKTOP_DOCK_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { CopilotMessageItem } from './CopilotMessageItem';
+import { SmartLinkPalette } from '../chat/SmartLinkPalette';
+import { SmartLinkDiscoveryBanner } from '../chat/SmartLinkDiscoveryBanner';
+import { isLiveCatalogEvent } from '../../lib/eventDisplay';
+import {
+  applySlashSelection,
+  buildMultiEventSmartRef,
+  buildPlanBSmartRef,
+  buildSmartRefForEventAspect,
+  detectSlashQuery,
+  detectSmartNudge,
+  encodeSmartRefToken,
+} from '../../lib/smartLinks';
+import type { ChatSmartRef } from '../../types/chat';
 
 function EngineBadge() {
   const { t } = useLanguage();
@@ -44,20 +57,107 @@ function CopilotConversation({ onClose, onNavigate, headingId }: { onClose: () =
   const busy = useCopilotStore((s) => s.busy);
   const clear = useCopilotStore((s) => s.clear);
   const userName = useStore((s) => s.currentUser?.name);
+  const events = useStore((s) => s.events);
+  const groups = useStore((s) => s.groups);
+  const currentUser = useStore((s) => s.currentUser);
   const [draft, setDraft] = useState('');
+  const [cursorPos, setCursorPos] = useState(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [pendingRefs, setPendingRefs] = useState<ChatSmartRef[]>([]);
+  const [dismissedNudgeKind, setDismissedNudgeKind] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const suggestions = useMemo(() => suggestionsForPath(pathname), [pathname]);
 
+  const contextEvent = useMemo(() => {
+    const evMatch = pathname.match(/^\/events\/([^/]+)/);
+    if (evMatch) return events.find((e) => e.id === evMatch[1]) ?? null;
+    const grpMatch = pathname.match(/^\/(?:chat|night)\/([^/]+)/);
+    if (grpMatch) {
+      const g = groups.find((x) => x.id === grpMatch[1]);
+      if (g) return events.find((e) => e.id === g.eventId) ?? null;
+    }
+    if (currentUser) {
+      const joined = groups.find((g) => g.status !== 'cancelled' && g.members.includes(currentUser.id));
+      if (joined) {
+        const joinedEv = events.find((e) => e.id === joined.eventId);
+        if (joinedEv) return joinedEv;
+      }
+    }
+    return null;
+  }, [pathname, events, groups, currentUser]);
+
+  const liveEvents = useMemo(() => events.filter((e) => isLiveCatalogEvent(e)), [events]);
+  const nudgeEvent = contextEvent ?? liveEvents[0] ?? null;
+  const slashMatch = useMemo(() => detectSlashQuery(draft, cursorPos), [draft, cursorPos]);
+  const showPalette = paletteOpen || slashMatch !== null;
+
+  const nudge = useMemo(() => {
+    if (showPalette) return null;
+    const attachedKinds = new Set(pendingRefs.map((r) => r.kind));
+    const hit = detectSmartNudge(draft, Boolean(nudgeEvent), attachedKinds);
+    return hit && dismissedNudgeKind !== hit.kind ? hit : null;
+  }, [draft, showPalette, pendingRefs, nudgeEvent, dismissedNudgeKind]);
+
   const submit = useCallback(
     (text: string) => {
       const value = text.trim();
-      if (!value || busy) return;
+      const usedRefs = pendingRefs.filter(
+        (r) =>
+          value.includes(encodeSmartRefToken(r, true)) ||
+          value.includes(encodeSmartRefToken(r, false)) ||
+          value.includes(r.id),
+      );
+      const fallbackRefs = value ? usedRefs : pendingRefs;
+      if ((!value && fallbackRefs.length === 0) || busy) return;
       setDraft('');
-      void sendToCopilot(value);
+      setCursorPos(0);
+      setPendingRefs([]);
+      setPaletteOpen(false);
+      setDismissedNudgeKind(null);
+      void sendToCopilot(value, fallbackRefs.length ? { smartRefs: fallbackRefs } : undefined);
     },
-    [busy],
+    [busy, pendingRefs],
   );
+
+  const handleSelectRef = (ref: ChatSmartRef) => {
+    const isGreek = language === 'el';
+    const token = encodeSmartRefToken(ref, isGreek);
+    const { nextText, nextCursor } = applySlashSelection(draft, slashMatch, token);
+    setDraft(nextText);
+    setCursorPos(nextCursor);
+    setPendingRefs((prev) => [...prev.filter((r) => r.id !== ref.id), ref]);
+    setPaletteOpen(false);
+    setDismissedNudgeKind(null);
+    requestAnimationFrame(() => {
+      if (inputRef.current) {
+        inputRef.current.focus();
+        inputRef.current.setSelectionRange(nextCursor, nextCursor);
+      }
+    });
+  };
+
+  const handleAcceptNudge = () => {
+    if (!nudge) return;
+    if (nudge.kind === 'compare' || nudge.kind === 'day_combo') {
+      const picks = liveEvents.slice(0, 2);
+      if (picks.length >= 2) {
+        handleSelectRef(buildMultiEventSmartRef(picks, nudge.kind));
+      } else {
+        setPaletteOpen(true);
+      }
+      return;
+    }
+    if (!nudgeEvent) {
+      setPaletteOpen(true);
+      return;
+    }
+    const ref =
+      nudge.kind === 'plan_b'
+        ? buildPlanBSmartRef(nudgeEvent)
+        : buildSmartRefForEventAspect(nudgeEvent, nudge.kind);
+    handleSelectRef(ref);
+  };
 
   const speech = useSpeechInput(language, submit);
 
@@ -78,7 +178,12 @@ function CopilotConversation({ onClose, onNavigate, headingId }: { onClose: () =
   }, [draft]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (showPalette && e.key === 'Escape') {
+      e.preventDefault();
+      setPaletteOpen(false);
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !showPalette) {
       e.preventDefault();
       submit(draft);
     }
@@ -92,7 +197,7 @@ function CopilotConversation({ onClose, onNavigate, headingId }: { onClose: () =
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface-raised text-ink">
       {/* Header */}
-      <div className="flex h-header shrink-0 items-center gap-2.5 border-b border-border px-4">
+      <div className="flex h-header shrink-0 items-center gap-1.5 border-b border-border px-4">
         <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent text-accent-fg">
           <Bot className="h-4 w-4" />
         </span>
@@ -102,6 +207,19 @@ function CopilotConversation({ onClose, onNavigate, headingId }: { onClose: () =
           </h2>
           <EngineBadge />
         </div>
+        <button
+          type="button"
+          onClick={() => setPaletteOpen((v) => !v)}
+          aria-expanded={showPalette}
+          aria-label={t('Έξυπνες κάρτες & σύνδεσμοι (/)', 'Smart cards & links (/)')}
+          title={t('Εισαγωγή κάρτας «Πριν πας» / σύγκρισης (/)', 'Insert Before you go / compare card (/)')}
+          className={cn(
+            'flex h-10 w-10 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+            showPalette ? 'bg-accent-soft text-accent' : 'text-ink-muted hover:bg-surface hover:text-ink',
+          )}
+        >
+          <Link2 className="h-4 w-4" />
+        </button>
         {messages.length > 0 && (
           <button
             type="button"
@@ -123,6 +241,8 @@ function CopilotConversation({ onClose, onNavigate, headingId }: { onClose: () =
           <X className="h-5 w-5" />
         </button>
       </div>
+
+      <SmartLinkDiscoveryBanner onOpenPicker={() => setPaletteOpen(true)} />
 
       {/* Conversation */}
       <div ref={listRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4" aria-live="polite" aria-relevant="additions">
@@ -164,8 +284,47 @@ function CopilotConversation({ onClose, onNavigate, headingId }: { onClose: () =
       </div>
 
       {/* Composer */}
-      <div className="shrink-0 border-t border-border px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-2">
-        {messages.length > 0 && !busy && (
+      <div className="relative shrink-0 border-t border-border px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-2">
+        <SmartLinkPalette
+          open={showPalette}
+          onClose={() => {
+            setPaletteOpen(false);
+            if (slashMatch) {
+              const cleaned = draft.slice(0, slashMatch.startIndex) + draft.slice(slashMatch.endIndex);
+              setDraft(cleaned);
+            }
+          }}
+          slashQuery={slashMatch ? slashMatch.query : null}
+          contextEvent={contextEvent}
+          allowPollAction={false}
+          onSelectRef={handleSelectRef}
+          className="mb-2"
+        />
+
+        {nudge && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-accent/25 bg-accent-soft px-2.5 py-1.5 text-2xs">
+            <button
+              type="button"
+              onClick={handleAcceptNudge}
+              className="flex min-w-0 flex-1 items-center gap-1.5 text-left font-semibold text-accent hover:underline"
+            >
+              <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="truncate">
+                {t(`Εισαγωγή: ${nudge.labelEl}`, `Insert: ${nudge.labelEn}`)}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissedNudgeKind(nudge.kind)}
+              aria-label={t('Απόρριψη πρότασης', 'Dismiss suggestion')}
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted hover:text-ink"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+
+        {messages.length > 0 && !busy && !showPalette && (
           <ul className="noscrollbar -mx-1 mb-2 flex gap-1.5 overflow-x-auto px-1" aria-label={t('Προτάσεις', 'Suggestions')}>
             {suggestions.slice(0, 3).map((s) => (
               <li key={s.el} className="shrink-0">
@@ -180,7 +339,7 @@ function CopilotConversation({ onClose, onNavigate, headingId }: { onClose: () =
             ))}
           </ul>
         )}
-        <form onSubmit={onSubmit} className="flex items-end gap-2 rounded-2xl border border-border bg-surface px-2 py-1.5 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30">
+        <form onSubmit={onSubmit} className="flex items-end gap-2 rounded-2xl border border-border bg-surface px-3 py-2 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30">
           <label htmlFor="copilot-input" className="sr-only">
             {t('Μήνυμα προς το Nakamas AI', 'Message to Nakamas AI')}
           </label>
@@ -190,10 +349,19 @@ function CopilotConversation({ onClose, onNavigate, headingId }: { onClose: () =
             data-autofocus
             rows={1}
             value={speech.listening ? speech.interim || draft : draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setCursorPos(e.target.selectionStart ?? e.target.value.length);
+            }}
+            onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? draft.length)}
+            onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? draft.length)}
             onKeyDown={onKeyDown}
-            placeholder={speech.listening ? t('Σε ακούω…', 'Listening…') : t('Ρώτα ή ζήτα κάτι…', 'Ask or tell me to do something…')}
-            className="max-h-[132px] min-h-10 flex-1 resize-none bg-transparent px-1.5 py-2 text-sm text-ink outline-none focus-visible:outline-none! placeholder:text-ink-muted"
+            placeholder={
+              speech.listening
+                ? t('Σε ακούω…', 'Listening…')
+                : t('Μήνυμα…', 'Message…')
+            }
+            className="max-h-[132px] min-h-[44px] flex-1 resize-none bg-transparent py-2 text-sm text-ink outline-none focus-visible:outline-none! placeholder:text-ink-muted"
           />
           {speech.supported && (
             <button
@@ -211,7 +379,7 @@ function CopilotConversation({ onClose, onNavigate, headingId }: { onClose: () =
           )}
           <button
             type="submit"
-            disabled={!draft.trim() || busy}
+            disabled={(!draft.trim() && pendingRefs.length === 0) || busy}
             aria-label={t('Αποστολή', 'Send')}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-fg transition-colors hover:bg-accent-strong disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
           >

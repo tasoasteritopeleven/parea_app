@@ -20,7 +20,6 @@ import {
 import { EventCoverImg } from '../common/EventCoverImg';
 import { useLanguage } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
-import { countNoun } from '../../lib/plural';
 import { formatPlanWhenDay } from '../../lib/dateLocale';
 import { getEventDateRange } from '../../lib/eventCalendarExport';
 import { isLiveCatalogEvent } from '../../lib/eventDisplay';
@@ -31,6 +30,7 @@ import {
   formatCompactMinutes,
   type ComboLegStatus,
 } from '../../lib/conditions/comboPlanner';
+import { formatEuroRange } from '../../lib/conditions/outingCost';
 import { TRAFFIC_LABEL, type TrafficLevel } from '../../lib/conditions/traffic';
 import { weatherKind } from '../../lib/conditions/weather';
 import { useForecast, useTravelTime } from '../../hooks/useConditions';
@@ -194,16 +194,15 @@ export function DayComboPlannerPanel({
 
           <div className="px-1">
             <span className="block text-2xs font-medium opacity-75">
-              {t('Συνολικό κόστος', 'Total cost')}
+              {t('Κόστος εξόδου', 'Outing cost')}
             </span>
             <span className="mt-0.5 block text-xs font-bold">
-              {plan.combinedCostEur === 0 ? t('Δωρεάν', 'Free') : `€${plan.combinedCostEur}`}
+              {formatEuroRange(plan.estimatedTotalMinEur, plan.estimatedTotalMaxEur, isGreek)}
             </span>
-            <span className="block text-2xs font-medium opacity-75">
-              {t(
-                countNoun(plan.stops.length, 'εκδήλωση', 'εκδηλώσεις'),
-                countNoun(plan.stops.length, 'event', 'events'),
-              )}
+            <span className="block truncate text-2xs font-medium opacity-75">
+              {plan.combinedCostEur === 0
+                ? t('Χωρίς εισιτήριο', 'Free tickets')
+                : t(`Εισιτήρια €${plan.combinedCostEur}`, `Tickets €${plan.combinedCostEur}`)}
             </span>
           </div>
 
