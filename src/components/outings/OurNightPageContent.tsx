@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   BadgeCheck,
   CalendarDays,
+  ChevronDown,
   LifeBuoy,
   ListOrdered,
   Lock,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useStore } from '../../store';
+import { useUIStore } from '../../store/uiStore';
 import { useLanguage } from '../../lib/i18n';
 import { APP_TYPO } from '../../lib/typographyTokens';
 import { PAGE_FILL } from '../layout/PageShell';
@@ -76,8 +78,10 @@ export default function OurNightPageContent() {
   const leaveGroupWaitlist = useStore((s) => s.leaveGroupWaitlist);
   const joinGroupWaitlist = useStore((s) => s.joinGroupWaitlist);
   const feedbackSubmitted = useStore((s) => s.feedbackSubmitted);
+  const minimalMode = useUIStore((s) => s.minimalMode);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [shareWallOpen, setShareWallOpen] = useState(false);
+  const [minimalMoreOpen, setMinimalMoreOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
   const [now, setNow] = useState(() => Date.now());
 
@@ -226,63 +230,123 @@ export default function OurNightPageContent() {
     Boolean(me) && !skippedDoor && !feedbackSubmitted[event.id] && isFeedbackDue(event);
   const spotsLeft = Math.max(0, group.targetSize - group.members.length);
 
+  const myTicketUnpaid = Boolean(
+    event.isPaid && group.tickets && group.tickets.status !== 'cancelled' && group.tickets.payments[me.id] !== 'paid',
+  );
+
   return (
-    <div className={cn(PAGE_FILL, 'space-y-4 pb-20 md:pb-6 animate-in fade-in duration-300')}>
-      <button
-        type="button"
-        onClick={() => navigate('/plans')}
-        className="inline-flex min-h-9 items-center gap-1.5 text-xs font-bold text-ink-muted hover:text-ink"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> {t('Τα σχέδιά μου', 'My plans')}
-      </button>
+    <div className={cn(minimalMode ? 'mx-auto max-w-2xl space-y-6 pb-24 md:pb-10' : cn(PAGE_FILL, 'space-y-4 pb-20 md:pb-6'), 'animate-in fade-in duration-300')}>
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => navigate('/plans')}
+          className="inline-flex min-h-9 items-center gap-1.5 text-xs font-bold text-ink-muted hover:text-ink"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> {t('Τα σχέδιά μου', 'My plans')}
+        </button>
+        {minimalMode && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate(`/chat/${group.id}`)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent px-3 text-xs font-semibold text-accent-fg hover:bg-accent-strong transition-colors"
+            >
+              <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+              {t('Συνομιλία', 'Chat')}
+            </button>
+            {revealed && (
+              <button
+                type="button"
+                onClick={() => setShareWallOpen(true)}
+                aria-label={t('Μοιράσου στον τοίχο', 'Share to wall')}
+                title={t('Μοιράσου στον τοίχο', 'Share to wall')}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border bg-surface-raised text-ink hover:bg-ink/[0.04] transition-colors"
+              >
+                <Share2 className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* The moment */}
-      <header
-        className={cn('relative overflow-hidden rounded-3xl p-5 shadow-soft', firstReady && 'animate-in zoom-in-95 duration-500')}
-        style={{ backgroundImage: `linear-gradient(135deg, ${cover.from}, ${cover.to})`, color: cover.ink }}
-      >
-        <p className="flex items-center gap-1.5 text-xs font-bold">
-          {revealed ? <PartyPopper className="h-4 w-4" aria-hidden /> : <Users className="h-4 w-4" aria-hidden />}
-          {groupStatusLabel(group, t)}
-        </p>
-        <h1 className={cn('mt-1', APP_TYPO.pageTitle)}>{t('Η βραδιά μας', 'Our night')}</h1>
-        <p className="mt-0.5 text-sm font-bold">{event.title}</p>
-        <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
-          <li className="flex items-center gap-1.5">
-            <CalendarDays className="h-4 w-4" aria-hidden /> {formatPlanWhen(event.date, event.time, language)}
-          </li>
-          <li className="flex items-center gap-1.5">
-            <MapPin className="h-4 w-4" aria-hidden /> {formatLocationArea(event.locationArea, language)}
-          </li>
-        </ul>
-        <div className="mt-4 flex items-center gap-2">
-          <div className="flex -space-x-1.5">
-            {members.slice(0, 6).map((m) => (
-              <PersonAvatar key={m.id} user={m} size="sm" className="ring-2 ring-white" />
-            ))}
-          </div>
-          <span className="text-xs font-bold">
-            {t(`${members.length}/${group.targetSize} μέλη`, `${members.length}/${group.targetSize} members`)}
-            {spotsLeft > 0 ? t(` · ${countNoun(spotsLeft, 'θέση', 'θέσεις')} ακόμη`, ` · ${countNoun(spotsLeft, 'seat', 'seats')} left`) : t(' · πλήρης', ' · full')}
-          </span>
-        </div>
-        {firstReady && revealed && (
-          <p className="mt-3 text-sm font-semibold">
-            {group.discountUnlocked && group.code
-              ? t('Όλα είναι έτοιμα: σημείο συνάντησης, κωδικός ομάδας και εισιτήριο πόρτας είναι παρακάτω.', 'All set: the meeting point, group code and door ticket are below.')
-              : t('Όλα είναι έτοιμα: σημείο συνάντησης και εισιτήριο πόρτας είναι παρακάτω.', 'All set: the meeting point and door ticket are below.')}
+      {minimalMode ? (
+        <header className="rounded-3xl border border-border/80 bg-surface-raised p-5 sm:p-6 shadow-soft space-y-3.5">
+          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-strong">
+            {revealed ? <PartyPopper className="h-3.5 w-3.5" aria-hidden /> : <Users className="h-3.5 w-3.5" aria-hidden />}
+            {groupStatusLabel(group, t)}
           </p>
-        )}
-        {revealed && (
-          <button
-            type="button"
-            onClick={() => setShareWallOpen(true)}
-            className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-full border border-current/30 bg-white/15 px-3 text-xs font-bold backdrop-blur-sm"
-          >
-            <Share2 className="h-3.5 w-3.5" aria-hidden /> {t('Μοιράσου στον τοίχο', 'Share to wall')}
-          </button>
-        )}
-      </header>
+          <div>
+            <h1 className={cn(APP_TYPO.pageTitle, 'text-ink')}>{event.title}</h1>
+            <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-ink-muted">
+              <span className="inline-flex items-center gap-1.5">
+                <CalendarDays className="h-3.5 w-3.5" aria-hidden /> {formatPlanWhen(event.date, event.time, language)}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5" aria-hidden /> {formatLocationArea(event.locationArea, language)}
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5 pt-1">
+            <div className="flex -space-x-1.5 shrink-0">
+              {members.slice(0, 6).map((m) => (
+                <PersonAvatar key={m.id} user={m} size="sm" className="h-7 w-7 ring-2 ring-surface-raised" />
+              ))}
+            </div>
+            <span className="text-xs font-medium text-ink">
+              {t(`${members.length}/${group.targetSize} μέλη`, `${members.length}/${group.targetSize} members`)}
+              {spotsLeft > 0 ? t(` · ${countNoun(spotsLeft, 'θέση', 'θέσεις')} ακόμη`, ` · ${countNoun(spotsLeft, 'seat', 'seats')} left`) : t(' · πλήρης', ' · full')}
+            </span>
+          </div>
+        </header>
+      ) : (
+        <header
+          className={cn('relative overflow-hidden rounded-3xl p-5 shadow-soft', firstReady && 'animate-in zoom-in-95 duration-500')}
+          style={{ backgroundImage: `linear-gradient(135deg, ${cover.from}, ${cover.to})`, color: cover.ink }}
+        >
+          <p className="flex items-center gap-1.5 text-xs font-bold">
+            {revealed ? <PartyPopper className="h-4 w-4" aria-hidden /> : <Users className="h-4 w-4" aria-hidden />}
+            {groupStatusLabel(group, t)}
+          </p>
+          <h1 className={cn('mt-1', APP_TYPO.pageTitle)}>{t('Η βραδιά μας', 'Our night')}</h1>
+          <p className="mt-0.5 text-sm font-bold">{event.title}</p>
+          <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
+            <li className="flex items-center gap-1.5">
+              <CalendarDays className="h-4 w-4" aria-hidden /> {formatPlanWhen(event.date, event.time, language)}
+            </li>
+            <li className="flex items-center gap-1.5">
+              <MapPin className="h-4 w-4" aria-hidden /> {formatLocationArea(event.locationArea, language)}
+            </li>
+          </ul>
+          <div className="mt-4 flex items-center gap-2">
+            <div className="flex -space-x-1.5">
+              {members.slice(0, 6).map((m) => (
+                <PersonAvatar key={m.id} user={m} size="sm" className="ring-2 ring-white" />
+              ))}
+            </div>
+            <span className="text-xs font-bold">
+              {t(`${members.length}/${group.targetSize} μέλη`, `${members.length}/${group.targetSize} members`)}
+              {spotsLeft > 0 ? t(` · ${countNoun(spotsLeft, 'θέση', 'θέσεις')} ακόμη`, ` · ${countNoun(spotsLeft, 'seat', 'seats')} left`) : t(' · πλήρης', ' · full')}
+            </span>
+          </div>
+          {firstReady && revealed && (
+            <p className="mt-3 text-sm font-semibold">
+              {group.discountUnlocked && group.code
+                ? t('Όλα είναι έτοιμα: σημείο συνάντησης, κωδικός ομάδας και εισιτήριο πόρτας είναι παρακάτω.', 'All set: the meeting point, group code and door ticket are below.')
+                : t('Όλα είναι έτοιμα: σημείο συνάντησης και εισιτήριο πόρτας είναι παρακάτω.', 'All set: the meeting point and door ticket are below.')}
+            </p>
+          )}
+          {revealed && (
+            <button
+              type="button"
+              onClick={() => setShareWallOpen(true)}
+              className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-full border border-current/30 bg-white/15 px-3 text-xs font-bold backdrop-blur-sm"
+            >
+              <Share2 className="h-3.5 w-3.5" aria-hidden /> {t('Μοιράσου στον τοίχο', 'Share to wall')}
+            </button>
+          )}
+        </header>
+      )}
 
       {!isOnline && (
         <p role="status" className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-raised px-3 py-1.5 text-xs font-medium text-ink-muted">
@@ -306,7 +370,7 @@ export default function OurNightPageContent() {
         </div>
       )}
 
-      <ol className="relative space-y-3 before:absolute before:bottom-8 before:left-[1.125rem] before:top-8 before:w-px before:bg-border" aria-label={t('Χρονοδιάγραμμα βραδιάς', 'Night timeline')}>
+      <ol className={cn('relative before:absolute before:bottom-8 before:left-[1.125rem] before:top-8 before:w-px before:bg-border', minimalMode ? 'space-y-4' : 'space-y-3')} aria-label={t('Χρονοδιάγραμμα βραδιάς', 'Night timeline')}>
         {([
           {
             step: 1,
@@ -374,6 +438,28 @@ export default function OurNightPageContent() {
         </section>
       )}
 
+      {minimalMode && (
+        <div className="rounded-2xl border border-border/80 bg-surface-raised overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setMinimalMoreOpen((v) => !v)}
+            aria-expanded={minimalMoreOpen}
+            className="flex w-full items-center justify-between gap-3 px-4 py-3.5 min-h-[52px] text-left text-sm font-semibold text-ink hover:bg-ink/[0.03] transition-colors"
+          >
+            <span className="min-w-0 truncate">
+              {t('Μέλη, προσκλήσεις, εισιτήρια & ασφάλεια', 'Members, invites, tickets & safety')}
+              {myTicketUnpaid ? ` · ${t('Εκκρεμεί πληρωμή', 'Payment due')}` : ''}
+            </span>
+            <ChevronDown
+              className={cn('h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200', minimalMoreOpen && 'rotate-180')}
+              aria-hidden
+            />
+          </button>
+        </div>
+      )}
+
+      {(!minimalMode || minimalMoreOpen) && (
+        <div className="space-y-4">
       <section className="rounded-2xl border border-border bg-surface-raised p-4" aria-labelledby="who-title">
         <h3 id="who-title" className="flex items-center gap-2 text-sm font-bold text-ink">
           <Users className="h-4 w-4" aria-hidden /> {t('Ποιοι έρχονται', 'Who is coming')}
@@ -510,6 +596,8 @@ export default function OurNightPageContent() {
             </Button>
           )}
         </section>
+      )}
+        </div>
       )}
 
       {shareWallOpen && (

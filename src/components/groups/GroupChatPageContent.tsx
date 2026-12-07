@@ -32,6 +32,7 @@ import { APP_TYPO } from "../../lib/typographyTokens";
 import { PAGE_FILL } from "../layout/PageShell";
 import { useGroupChatMessages, type GroupChatMessage } from "../../hooks/useGroupChatMessages";
 import { useChatStore } from "../../store/chatStore";
+import { useUIStore } from "../../store/uiStore";
 import { useChatPermission } from "../../lib/chatPermissions";
 import { toChatMessage } from "../../lib/chatMessageAdapters";
 import type { ChatReplyRef } from "../../types/chat";
@@ -71,6 +72,7 @@ const VIRTUOSO_SPACER = { Footer: () => <div aria-hidden className="h-2 md:h-14"
 
 export default function GroupChatPageContent() {
   const { t, language } = useLanguage();
+  const minimalMode = useUIStore((s) => s.minimalMode);
   const { groupId } = useParams();
   const navigate = useNavigate();
   const events = useStore((state) => state.events);
@@ -593,7 +595,7 @@ export default function GroupChatPageContent() {
             )}
           </div>
 
-          {canSend && (
+          {canSend && !minimalMode && (
             <SmartLinkDiscoveryBanner onOpenPicker={() => setSmartLinkOpen(true)} />
           )}
 
@@ -696,6 +698,7 @@ export default function GroupChatPageContent() {
               )}
             </div>
             <QuickReplies
+              maxItems={minimalMode ? 3 : undefined}
               onSelect={(q) => {
                 if (!currentUser || !canSend) return;
                 const convId = conversationId ?? `conv_${group.id}`;

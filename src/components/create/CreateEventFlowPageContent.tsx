@@ -29,6 +29,8 @@ import { useFormDraft, type FormDraftFields } from "../../lib/formDraft";
 import { APP_TYPO } from "../../lib/typographyTokens";
 import { AppSelect } from "../common/AppSelect";
 import { formatEur } from '../../lib/money';
+import { useUIStore } from "../../store/uiStore";
+import { CreateEventMinimal } from "./CreateEventMinimal";
 
 export default function CreateEventFlowPageContent() {
   const [step, setStep] = useState(1);
@@ -39,6 +41,7 @@ export default function CreateEventFlowPageContent() {
   const currentUser = useStore((state) => state.currentUser);
   const p = usePageContrast();
   const pc = useProfileContrast();
+  const minimalMode = useUIStore((s) => s.minimalMode);
 
   const inputClass = cn(
     "w-full border rounded-2xl px-4 py-2 text-sm focus:ring-2 focus:border-transparent outline-none transition-all",
@@ -219,6 +222,49 @@ export default function CreateEventFlowPageContent() {
     visible: { opacity: 1, x: 0, transition: { duration: 0.3 } },
     exit: { opacity: 0, x: -20, transition: { duration: 0.2 } },
   };
+
+  if (minimalMode) {
+    return (
+      <CreateEventMinimal
+        isEdit={Boolean(editEvent)}
+        prefilledByAi={prefilledByAi}
+        aiDraftFilled={aiDraft.filled.length > 0}
+        onDismissAiDraft={aiDraft.dismiss}
+        title={title}
+        setTitle={setTitle}
+        category={category}
+        setCategory={setCategory}
+        categoryLabels={categoryLabels}
+        description={description}
+        setDescription={setDescription}
+        aiWriting={aiWriting}
+        onWriteDescriptionWithAi={() => void writeDescriptionWithAi()}
+        imagePreview={imagePreview}
+        onRemoveImage={() => setImagePreview(null)}
+        fileInputRef={fileInputRef}
+        onImageUpload={handleImageUpload}
+        date={date}
+        setDate={setDate}
+        time={time}
+        setTime={setTime}
+        duration={duration}
+        setDuration={setDuration}
+        location={location}
+        setLocation={setLocation}
+        coordinates={coordinates}
+        setCoordinates={setCoordinates}
+        visibility={visibility}
+        setVisibility={setVisibility}
+        maxAttendees={maxAttendees}
+        setMaxAttendees={setMaxAttendees}
+        isPaid={isPaid}
+        setIsPaid={setIsPaid}
+        price={price}
+        setPrice={setPrice}
+        onSubmit={handleSubmit}
+      />
+    );
+  }
 
   return (
     <motion.div

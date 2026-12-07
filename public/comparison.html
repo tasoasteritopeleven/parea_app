@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="el">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Πλήρης vs Μινιμαλιστική Προβολή (V2) · Πραγματικά Screenshots</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --ink: #0f172a;
+      --muted: #475569;
+      --accent: #0f766e;
+      --accent-soft: #f0fdfa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      padding: 24px 16px 56px;
+      line-height: 1.55;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; }
+    header {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px 24px;
+      margin-bottom: 24px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 1.35rem;
+      letter-spacing: -0.015em;
+    }
+    header p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+    .tag-full {
+      background: #e2e8f0;
+      color: #0f172a;
+      padding: 4px 12px;
+      border-radius: 999px;
+    }
+    .tag-min {
+      background: var(--accent);
+      color: #ffffff;
+      padding: 4px 12px;
+      border-radius: 999px;
+    }
+    .section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      margin-bottom: 26px;
+    }
+    .section-head {
+      padding: 18px 22px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .section-head h2 {
+      margin: 0 0 6px;
+      font-size: 1.1rem;
+    }
+    .rationale {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      padding: 18px 22px 22px;
+      background: #f1f5f9;
+    }
+    .shot {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .shot-label {
+      padding: 9px 14px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .shot-label.min {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .shot img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .kept-list {
+      margin: 10px 0 0;
+      padding-left: 18px;
+      font-size: 0.88rem;
+      color: var(--ink);
+    }
+    .kept-list li { margin-bottom: 4px; }
+    @media (max-width: 780px) {
+      .grid-2 { grid-template-columns: 1fr; padding: 14px; }
+      .section-head { padding: 14px 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Πλήρης Προβολή vs Μινιμαλιστική Προβολή (V2) — Πραγματικά Screenshots</h1>
+      <p>
+        Η εφαρμογή εναλλάσσεται ζωντανά με 1 πάτημα από το κουμπί <strong>Απλή / Πλήρης</strong> στην επάνω μπάρα, από τις <em>Ρυθμίσεις → Μινιμαλιστική προβολή</em> ή κατά το <em>Onboarding (Βήμα 3)</em>, χωρίς να αφαιρείται καμία απολύτως λειτουργία.
+      </p>
+      <div class="pill-row">
+        <span class="tag-full">Αριστερά: Πλήρης προβολή (προεπιλογή — 100% αναλλοίωτη)</span>
+        <span class="tag-min">Δεξιά: Μινιμαλιστική V2 (Cognitive Load Theory, Hick, Von Restorff, Peak-End)</span>
+      </div>
+    </header>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>1. Αρχική Σελίδα &amp; Ανακάλυψη (Mobile 390px)</h2>
+        <p class="rationale">Μείωση οπτικού θορύβου (χωρίς αιωρούμενο καπέλο στο κινητό, χωρίς διπλά header κουμπιά), άμεση 1η κάρτα πάνω από την αναδίπλωση και διατήρηση των βρόχων επιστροφής &amp; ανθρώπινης παρουσίας.</p>
+        <ul class="kept-list">
+          <li><strong>Κάρτα επόμενης βραδιάς + Avatars παρέας:</strong> Άμεση θερμή υπενθύμιση («σε 7 μέρες», «Η βραδιά μας», «Συνομιλία») χωρίς αναζήτηση στα Πλάνα.</li>
+          <li><strong>Κάρτα αξιολόγησης 1 πατήματος (Peak-End Rule):</strong> Κλείνει τον κύκλο προηγούμενης εξόδου σε 2 δευτερόλεπτα.</li>
+          <li><strong>Αναζήτηση + Φίλτρα + Χάρτης + «Για σένα / Όλες» + Κατηγορίες:</strong> Όλα τα εργαλεία εύρεσης συμπυκνωμένα πάνω από την 1η κάρτα.</li>
+          <li><strong>Αριθμός αδιάβαστων μηνυμάτων στο BottomNav:</strong> Καμία απώλεια ειδοποιήσεων παρότι κρύβεται το αιωρούμενο εικονίδιο στο κινητό.</li>
+        </ul>
+      </div>
+      <div class="grid-2">
+        <div class="shot">
+          <div class="shot-label">Πλήρης Προβολή (Mobile)</div>
+          <img src="./comparison/real/mobile-home-full.png" alt="Mobile Home Full" loading="lazy" />
+        </div>
+        <div class="shot">
+          <div class="shot-label min">Μινιμαλιστική Προβολή V2 (Mobile)</div>
+          <img src="./comparison/real/mobile-home-minimal.png" alt="Mobile Home Minimal V2" loading="lazy" />
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>2. Αρχική Σελίδα Desktop</h2>
+        <p class="rationale">Ήρεμη κεφαλίδα 3 ζωνών, ενιαία γραμμή αναζήτησης με Φίλτρα + Χάρτη και 3-στηλο editorial πλέγμα.</p>
+      </div>
+      <div class="grid-2">
+        <div class="shot">
+          <div class="shot-label">Πλήρης Προβολή (Desktop)</div>
+          <img src="./comparison/real/desktop-home-full.png" alt="Desktop Home Full" loading="lazy" />
+        </div>
+        <div class="shot">
+          <div class="shot-label min">Μινιμαλιστική Προβολή V2 (Desktop)</div>
+          <img src="./comparison/real/desktop-home-minimal.png" alt="Desktop Home Minimal V2" loading="lazy" />
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>3. Σελίδα Εκδήλωσης (Von Restorff · 1 Κυρίαρχη Δράση)</h2>
+        <p class="rationale">Ένα και μόνο κυρίαρχο CTA («Μπες σε παρέα») πάνω σε θερμή κοινωνική απόδειξη («Ανοιχτή για 1η παρέα · 10 θέσεις διαθέσιμες» + avatars) και ήσυχο accordion για όλα τα υπόλοιπα.</p>
+        <ul class="kept-list">
+          <li><strong>Bookmark στην εικόνα + Ήσυχα κουμπιά Κοινοποίηση/Ημερολόγιο πάνω:</strong> Καμία οπτική μάχη με το κύριο κουμπί συμμετοχής.</li>
+          <li><strong>Πτυσσόμενο «Λεπτομέρειες, χάρτης, συνθήκες &amp; παρέες»:</strong> Αποθηκεύει 100% της πλήρους λειτουργικότητας (συμπεριλαμβανομένης της δευτερεύουσας «Λίστας αναμονής»).</li>
+        </ul>
+      </div>
+      <div class="grid-2">
+        <div class="shot">
+          <div class="shot-label">Πλήρης Προβολή (Εκδήλωση)</div>
+          <img src="./comparison/real/mobile-event-full.png" alt="Event Detail Full" loading="lazy" />
+        </div>
+        <div class="shot">
+          <div class="shot-label min">Μινιμαλιστική Προβολή V2 (Εκδήλωση)</div>
+          <img src="./comparison/real/mobile-event-minimal.png" alt="Event Detail Minimal V2" loading="lazy" />
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>4. Κάρτα «Πριν πας» (Καιρός, Πρόσβαση &amp; Κόστος)</h2>
+        <p class="rationale">Μία ανθρώπινη ετυμηγορία, 3 ισορροπημένα πλακίδια και άμεση μετάβαση σε «Αναλυτικά &gt;» και «Σύγκριση / Πλάνο Β».</p>
+      </div>
+      <div class="grid-2">
+        <div class="shot">
+          <div class="shot-label">Πλήρης Προβολή («Πριν πας»)</div>
+          <img src="./comparison/real/mobile-conditions-full.png" alt="Conditions Full" loading="lazy" />
+        </div>
+        <div class="shot">
+          <div class="shot-label min">Μινιμαλιστική Προβολή («Πριν πας»)</div>
+          <img src="./comparison/real/mobile-conditions-minimal.png" alt="Conditions Minimal" loading="lazy" />
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>5. Δημιουργία Εκδήλωσης (Luma-style Wizard 3 Βημάτων)</h2>
+        <p class="rationale">Η μεγάλη φόρμα χωρίζεται σε 3 εστιασμένα βήματα (1. Τι &amp; Πότε → 2. Πού → 3. Παρέα &amp; Δημοσίευση) με διατήρηση AI περιγραφής, φωτογραφίας, χάρτη και τιμής.</p>
+      </div>
+      <div class="grid-2">
+        <div class="shot">
+          <div class="shot-label">Πλήρης Προβολή (Δημιουργία)</div>
+          <img src="./comparison/real/mobile-create-full.png" alt="Create Event Full" loading="lazy" />
+        </div>
+        <div class="shot">
+          <div class="shot-label min">Μινιμαλιστική Προβολή V2 (Wizard 3 Βημάτων)</div>
+          <img src="./comparison/real/mobile-create-minimal.png" alt="Create Event Minimal" loading="lazy" />
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>6. Προφίλ Χρήστη (Progressive Disclosure)</h2>
+        <p class="rationale">Η ταυτότητα, το bio και οι συντομεύσεις έρχονται πρώτα, ενώ «Ενδιαφέροντα, τοίχος, στατιστικά &amp; απόρρητο» συμμαζεύονται σε 1 accordion (που ανοίγει αυτόματα σε deep-links).</p>
+      </div>
+      <div class="grid-2">
+        <div class="shot">
+          <div class="shot-label">Πλήρης Προβολή (Προφίλ)</div>
+          <img src="./comparison/real/mobile-profile-full.png" alt="Profile Full" loading="lazy" />
+        </div>
+        <div class="shot">
+          <div class="shot-label min">Μινιμαλιστική Προβολή V2 (Προφίλ)</div>
+          <img src="./comparison/real/mobile-profile-minimal.png" alt="Profile Minimal" loading="lazy" />
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>7. Ρυθμίσεις (5 Βασικές + Άμεση Αναζήτηση)</h2>
+        <p class="rationale">Προβάλλονται οι 5 καθημερινές ρυθμίσεις (Προβολή, Γλώσσα, Θέμα, Ειδοποιήσεις, Ορατότητα). Η πληκτρολόγηση στην αναζήτηση ή το accordion αποκαλύπτουν αμέσως όλες τις προχωρημένες.</p>
+      </div>
+      <div class="grid-2">
+        <div class="shot">
+          <div class="shot-label">Πλήρης Προβολή (Ρυθμίσεις)</div>
+          <img src="./comparison/real/mobile-settings-full.png" alt="Settings Full" loading="lazy" />
+        </div>
+        <div class="shot">
+          <div class="shot-label min">Μινιμαλιστική Προβολή V2 (Ρυθμίσεις)</div>
+          <img src="./comparison/real/mobile-settings-minimal.png" alt="Settings Minimal" loading="lazy" />
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>8. Πλάνα, Συνομιλία &amp; Onboarding</h2>
+        <p class="rationale">Καθαρή λίστα στα Σχέδιά μου, συνομιλία χωρίς περιττά banners και επιλογή τρόπου προβολής ήδη από το Onboarding (Βήμα 3).</p>
+      </div>
+      <div class="grid-2">
+        <div class="shot">
+          <div class="shot-label">Πλήρης Προβολή (Πλάνα)</div>
+          <img src="./comparison/real/mobile-plans-full.png" alt="Plans Full" loading="lazy" />
+        </div>
+        <div class="shot">
+          <div class="shot-label min">Μινιμαλιστική Προβολή (Πλάνα)</div>
+          <img src="./comparison/real/mobile-plans-minimal.png" alt="Plans Minimal" loading="lazy" />
+        </div>
+        <div class="shot">
+          <div class="shot-label">Πλήρης Προβολή (Συνομιλία)</div>
+          <img src="./comparison/real/mobile-chat-full.png" alt="Chat Full" loading="lazy" />
+        </div>
+        <div class="shot">
+          <div class="shot-label min">Μινιμαλιστική Προβολή (Συνομιλία)</div>
+          <img src="./comparison/real/mobile-chat-minimal.png" alt="Chat Minimal" loading="lazy" />
+        </div>
+        <div class="shot">
+          <div class="shot-label">Onboarding Βήμα 3 (Πλήρης)</div>
+          <img src="./comparison/real/mobile-onboarding-full.png" alt="Onboarding Full" loading="lazy" />
+        </div>
+        <div class="shot">
+          <div class="shot-label min">Onboarding Βήμα 3 (Επιλογή Ήρεμης Προβολής)</div>
+          <img src="./comparison/real/mobile-onboarding-minimal.png" alt="Onboarding Minimal" loading="lazy" />
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

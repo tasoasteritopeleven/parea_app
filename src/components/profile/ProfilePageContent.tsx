@@ -28,8 +28,11 @@ import {
   TrendingUp,
   Eye,
   Lock,
+  ArrowRight,
   ChevronRight,
+  ChevronDown,
   Share2,
+  SlidersHorizontal,
   CreditCard as CreditCardIcon,
   Bot,
   Newspaper,
@@ -61,6 +64,7 @@ import { PersonAvatar } from "../wall/PersonAvatar";
 import { VibeProfileCard } from '../outings/VibeProfileCard';
 import { PhotoOrInitials } from "../common/PhotoOrInitials";
 import { formatLocationArea } from '../../lib/eventDisplay';
+import { useUIStore } from '../../store/uiStore';
 
 // ─── Main component ──────────────────────────────────────────
 export default function ProfilePageContent() {
@@ -92,6 +96,10 @@ export default function ProfilePageContent() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab");
   const activeTab: ProfileTab = tabParam === "trust" || tabParam === "privacy" || tabParam === "wall" ? tabParam : "overview";
+  const minimalMode = useUIStore((s) => s.minimalMode);
+  const [minimalDetailsOpen, setMinimalDetailsOpen] = useState(
+    () => tabParam === "trust" || tabParam === "privacy" || tabParam === "wall",
+  );
   const [profileAudienceOpen, setProfileAudienceOpen] = useState(false);
   const wallPostsAll = useWallStore((state) => state.posts);
   const wallAccess = useWallAccess();
@@ -153,6 +161,10 @@ export default function ProfilePageContent() {
     if (!currentUser) { navigate("/login"); return; }
   }, [currentUser, navigate]);
 
+  useEffect(() => {
+    if (activeTab !== "overview") setMinimalDetailsOpen(true);
+  }, [activeTab]);
+
   // Deep link from Settings › «Τοίχος & κοινό»: open the wall/audience block directly.
   useEffect(() => {
     if (activeTab !== "privacy" || window.location.hash !== "#wall-privacy") return;
@@ -196,9 +208,9 @@ export default function ProfilePageContent() {
   const subtleBg = a.isDark ? "bg-gray-800/30" : "bg-gray-50/50";
 
   return (
-    <div className="mx-auto max-w-full space-y-4 animate-in slide-in-from-bottom-4 duration-500 fade-in">
+    <div className={cn(minimalMode ? 'mx-auto max-w-2xl space-y-6 pb-24 md:pb-10' : 'mx-auto max-w-full space-y-4', 'animate-in slide-in-from-bottom-4 duration-500 fade-in')}>
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
+      <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className={cn(PROFILE_TYPO.pageTitle, heading)}>{t("Προφίλ", "Profile")}</h1>
         </div>
@@ -206,9 +218,11 @@ export default function ProfilePageContent() {
           <Button variant="outline" size="sm" onClick={() => navigate("/settings")} className="flex items-center gap-1.5">
             <Settings className="w-3.5 h-3.5" /> {t("Ρυθμίσεις", "Settings")}
           </Button>
-          <Button variant="outline" size="sm" onClick={() => navigate("/trust")} className="flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5" /> {t("Αξιοπιστία", "Reliability")}
-          </Button>
+          {!minimalMode && (
+            <Button variant="outline" size="sm" onClick={() => navigate("/trust")} className="flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5" /> {t("Αξιοπιστία", "Reliability")}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -228,8 +242,8 @@ export default function ProfilePageContent() {
       )}
 
       {/* ═══ Profile Card ═══ */}
-      <Card className="p-0 overflow-hidden">
-        <div className={`px-4 pt-4 pb-4 ${subtleBg}`}>
+      <Card className={cn("p-0 overflow-hidden", minimalMode && "!rounded-3xl !border-[var(--minimal-rim)]")}>
+        <div className={cn(minimalMode ? 'p-5' : 'px-4 pt-4 pb-4', subtleBg)}>
           <div className="flex items-start gap-3 sm:gap-4">
             <div className="relative shrink-0">
               <div className={`h-20 w-20 rounded-2xl flex items-center justify-center border-2 overflow-hidden shadow-soft ${a.avatarBg}`}>
@@ -325,6 +339,73 @@ export default function ProfilePageContent() {
         </div>
       </Card>
 
+      {minimalMode && (
+        <div className="minimal-group-card overflow-hidden">
+          <div className="minimal-inset-list">
+            <button
+              type="button"
+              onClick={() => navigate("/saved")}
+              className="group flex w-full min-h-[52px] items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-ink/[0.03]"
+            >
+              <div className="flex min-w-0 items-center gap-3.5">
+                <Bookmark className="h-[18px] w-[18px] shrink-0 text-accent stroke-[1.6]" aria-hidden />
+                <span className="text-sm font-medium text-ink truncate">{t("Αποθηκευμένες", "Saved")}</span>
+              </div>
+              <ArrowRight className="h-3.5 w-3.5 shrink-0 text-accent/75 transition-transform group-hover:translate-x-0.5" aria-hidden />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate("/trust")}
+              className="group flex w-full min-h-[52px] items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-ink/[0.03]"
+            >
+              <div className="flex min-w-0 items-center gap-3.5">
+                <ShieldCheck className="h-[18px] w-[18px] shrink-0 text-accent stroke-[1.6]" aria-hidden />
+                <span className="text-sm font-medium text-ink truncate">{t("Αξιοπιστία", "Reliability")}</span>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="card-copy font-medium text-ink-muted tabular-nums">
+                  {currentUser.reliabilityScore}%
+                </span>
+                <ArrowRight className="h-3.5 w-3.5 text-accent/75 transition-transform group-hover:translate-x-0.5" aria-hidden />
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleInvite()}
+              className="group flex w-full min-h-[52px] items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-ink/[0.03]"
+            >
+              <div className="flex min-w-0 items-center gap-3.5">
+                <Share2 className="h-[18px] w-[18px] shrink-0 text-accent stroke-[1.6]" aria-hidden />
+                <span className="text-sm font-medium text-ink truncate">{t("Πρόσκληση φίλων", "Invite friends")}</span>
+              </div>
+              <ArrowRight className="h-3.5 w-3.5 shrink-0 text-accent/75 transition-transform group-hover:translate-x-0.5" aria-hidden />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMinimalDetailsOpen((v) => !v)}
+              aria-expanded={minimalDetailsOpen}
+              className="flex w-full min-h-[52px] items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-ink/[0.03]"
+            >
+              <div className="flex min-w-0 items-center gap-3.5">
+                <SlidersHorizontal className="h-[18px] w-[18px] shrink-0 text-accent stroke-[1.6]" aria-hidden />
+                <span className="text-sm font-medium text-ink truncate">
+                  {t('Ενδιαφέροντα, τοίχος, στατιστικά & απόρρητο', 'Interests, wall, stats & privacy')}
+                </span>
+              </div>
+              <ChevronDown
+                className={cn('h-4 w-4 shrink-0 text-accent/75 transition-transform duration-200', minimalDetailsOpen && 'rotate-180')}
+                aria-hidden
+              />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {(!minimalMode || minimalDetailsOpen) && (
+        <>
       <ProfileCompletionMeter />
 
       {/* ═══ Quick Stats ═══ */}
@@ -695,8 +776,10 @@ export default function ProfilePageContent() {
           </div>
         )}
       </Card>
+        </>
+      )}
 
-      {activeTab === "overview" && (
+      {!minimalMode && activeTab === "overview" && (
         <Card className="p-4 flex flex-wrap items-center gap-3">
           <div className={`h-11 w-11 shrink-0 rounded-xl flex items-center justify-center ${a.isDark ? "bg-gray-700/40" : "bg-gray-100"}`}>
             <Share2 className={`h-5 w-5 ${a.accent}`} aria-hidden />
@@ -710,39 +793,52 @@ export default function ProfilePageContent() {
         </Card>
       )}
 
-      {/* ═══ Quick Links ═══ */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {[
-          // «Ρυθμίσεις» is already the first button at the top of this page (declutter, Φ28).
-          // Icon and name are enough; a second line only repeated the name.
-          { icon: CalendarCheck, label: t("Τα Σχέδιά μου", "My Plans"), to: "/plans" },
-          { icon: ShieldCheck, label: t("Επαλήθευση", "Verification"), to: "/verification" },
-          { icon: Bookmark, label: t("Αποθηκευμένες", "Saved"), to: "/saved" },
-          { icon: MessageSquare, label: t("Συνομιλίες", "Chats"), to: "/chats" },
-        ].map((link) => (
-          <button
-            key={link.to}
-            type="button"
-            onClick={() => navigate(link.to)}
-            className={cn(
-              "group rounded-2xl border p-4 text-left shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-              a.isDark ? "bg-gray-800/60 border-gray-700/50" : "bg-white border-gray-100",
-            )}
-          >
-            <div className="flex items-center justify-between">
-              <link.icon className={`w-4 h-4 ${a.accent}`} aria-hidden />
-              <ChevronRight className={`w-3.5 h-3.5 ${sub} opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity`} aria-hidden />
-            </div>
-            <p className={cn(PROFILE_TYPO.rowTitle, 'mt-2', heading)}>{link.label}</p>
-          </button>
-        ))}
-      </div>
+      {/* ═══ Quick Links (in Minimal mode these live in BottomNav & the pill strip above) ═══ */}
+      {!minimalMode && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          {[
+            // «Ρυθμίσεις» is already the first button at the top of this page (declutter, Φ28).
+            // Icon and name are enough; a second line only repeated the name.
+            { icon: CalendarCheck, label: t("Τα Σχέδιά μου", "My Plans"), to: "/plans" },
+            { icon: ShieldCheck, label: t("Επαλήθευση", "Verification"), to: "/verification" },
+            { icon: Bookmark, label: t("Αποθηκευμένες", "Saved"), to: "/saved" },
+            { icon: MessageSquare, label: t("Συνομιλίες", "Chats"), to: "/chats" },
+          ].map((link) => (
+            <button
+              key={link.to}
+              type="button"
+              onClick={() => navigate(link.to)}
+              className={cn(
+                "group rounded-2xl border p-4 text-left shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                a.isDark ? "bg-gray-800/60 border-gray-700/50" : "bg-white border-gray-100",
+              )}
+            >
+              <div className="flex items-center justify-between">
+                <link.icon className={`w-4 h-4 ${a.accent}`} aria-hidden />
+                <ChevronRight className={`w-3.5 h-3.5 ${sub} opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity`} aria-hidden />
+              </div>
+              <p className={cn(PROFILE_TYPO.rowTitle, 'mt-2', heading)}>{link.label}</p>
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Sign Out */}
       <div className="flex justify-center">
-        <Button onClick={() => { logout(); navigate("/login"); }} variant="ghost" className="text-gray-400 hover:text-red-500 font-bold capitalize tracking-wide text-xs">
-          <LogOut className="w-3.5 h-3.5 mr-1.5" /> {t("Αποσύνδεση", "Sign Out")}
-        </Button>
+        {minimalMode ? (
+          <button
+            type="button"
+            onClick={() => { logout(); navigate("/login"); }}
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-accent hover:bg-accent/[0.08] transition-colors"
+          >
+            <LogOut className="h-4 w-4 stroke-[1.6]" aria-hidden />
+            <span>{t("Αποσύνδεση", "Sign Out")}</span>
+          </button>
+        ) : (
+          <Button onClick={() => { logout(); navigate("/login"); }} variant="ghost" className="text-gray-400 hover:text-red-500 font-bold capitalize tracking-wide text-xs">
+            <LogOut className="w-3.5 h-3.5 mr-1.5" /> {t("Αποσύνδεση", "Sign Out")}
+          </Button>
+        )}
       </div>
     </div>
   );

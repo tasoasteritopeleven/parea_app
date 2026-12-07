@@ -1,6 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { motion } from 'motion/react';
 import { useStore } from '../../store';
 import { Badge } from '../common/Badge';
 import { Button } from '../common/Button';
@@ -37,6 +36,8 @@ import { EventCoverImg } from '../common/EventCoverImg';
 import { useCategoryLabel } from '../../hooks/useCategoryLabel';
 import { isLiveCatalogEvent, selectMyEventGroups } from '../../lib/eventDisplay';
 import { formatEur } from '../../lib/money';
+import { useUIStore } from '../../store/uiStore';
+import { EventDetailMinimal } from './EventDetailMinimal';
 
 const ShareToWallModal = lazy(() => import('../wall/ShareToWallModal'));
 
@@ -57,6 +58,7 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
   const { t, language } = useLanguage();
   const categoryLabel = useCategoryLabel();
   const theme = useStore((s) => s.theme);
+  const minimalMode = useUIStore((s) => s.minimalMode);
   const panelDark = darkSurface || isDarkTheme(theme);
   const [groupSizeFilter, setGroupSizeFilter] = useState<'All' | '3' | '4' | '5' | '6+'>('All');
   const [discountFilter, setDiscountFilter] = useState(false);
@@ -141,10 +143,57 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
 
   if (!event) return <div className="p-5 text-center text-ink-muted font-medium">{t('Η εκδήλωση δεν βρέθηκε', 'Event not found')}</div>;
 
+  if (minimalMode) {
+    const allGroupsForEvent = groups.filter((g) => g.eventId === eventId && g.status !== 'cancelled');
+    return (
+      <>
+        <EventDetailMinimal
+          event={event}
+          eventGroups={eventGroups}
+          allGroupsForEvent={allGroupsForEvent}
+          spotsLeftEvent={spotsLeftEvent}
+          myGroupForEvent={myGroupForEvent}
+          isMemberOfEvent={isMemberOfEvent}
+          isWaitlistedOnly={isWaitlistedOnly}
+          organizer={organizer}
+          currentUser={currentUser}
+          accent={accent}
+          panelDark={panelDark}
+          isSaved={isSaved}
+          onSave={handleSave}
+          onQr={() => setShowQRCode(true)}
+          onShare={handleShare}
+          onShareToWall={() => setShareWallOpen(true)}
+          isCopied={isCopied}
+          onAddToGoogleCalendar={handleAddToGoogleCalendar}
+          onDownloadIcs={handleDownloadIcs}
+          calendarAvailability={calendarAvailability}
+          isWaitlisted={isWaitlisted}
+          onJoinWaitlist={handleJoinWaitlist}
+          onPrimaryJoin={handlePrimaryJoin}
+          groupSizeFilter={groupSizeFilter}
+          setGroupSizeFilter={setGroupSizeFilter}
+          discountFilter={discountFilter}
+          setDiscountFilter={setDiscountFilter}
+        />
+        <EventDetailQrModal open={showQRCode} onClose={() => setShowQRCode(false)} />
+        {shareWallOpen && (
+          <Suspense fallback={null}>
+            <ShareToWallModal
+              eventId={event.id}
+              eventTitle={event.title}
+              open={shareWallOpen}
+              onClose={() => setShareWallOpen(false)}
+            />
+          </Suspense>
+        )}
+      </>
+    );
+  }
+
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
+    <div
+      key="event-detail-full"
       className="mx-auto max-w-full space-y-4 pb-24 md:pb-5"
     >
       {/* Header */}
@@ -174,9 +223,9 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
         </div>
 
         <div className="relative w-full h-48 md:h-64 lg:h-80 rounded-2xl overflow-hidden shadow-soft-md">
-          <motion.div layoutId={`event-image-${event.id}`} className="h-full w-full">
+          <div className="h-full w-full">
             <EventCoverImg event={event} className="w-full h-full object-cover" />
-          </motion.div>
+          </div>
           <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
         </div>
 
@@ -390,6 +439,6 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
           <ShareToWallModal eventId={event.id} eventTitle={event.title} open={shareWallOpen} onClose={() => setShareWallOpen(false)} />
         </Suspense>
       )}
-    </motion.div>
+    </div>
   );
 }

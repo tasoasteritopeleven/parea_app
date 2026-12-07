@@ -28,10 +28,13 @@ export interface ConditionsDeepLinkTarget {
 interface UIState {
   sideNavCollapsed: boolean;
   commandPaletteOpen: boolean;
+  minimalMode: boolean;
   setSideNavCollapsed: (v: boolean) => void;
   toggleSideNav: () => void;
   setCommandPaletteOpen: (v: boolean) => void;
   toggleCommandPalette: () => void;
+  setMinimalMode: (v: boolean) => void;
+  toggleMinimalMode: () => void;
   /** Φ25 (port from nakamas): ids of side-nav sections the user collapsed. */
   navCollapsed: string[];
   toggleNavSection: (id: string) => void;
@@ -71,10 +74,13 @@ export const useUIStore = create<UIState>()(
     (set, get) => ({
       sideNavCollapsed: false,
       commandPaletteOpen: false,
+      minimalMode: false,
       setSideNavCollapsed: (sideNavCollapsed) => set({ sideNavCollapsed }),
       toggleSideNav: () => set((s) => ({ sideNavCollapsed: !s.sideNavCollapsed })),
       setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
       toggleCommandPalette: () => set((s) => ({ commandPaletteOpen: !s.commandPaletteOpen })),
+      setMinimalMode: (minimalMode) => set({ minimalMode }),
+      toggleMinimalMode: () => set((s) => ({ minimalMode: !s.minimalMode })),
       // Less frequent destinations start collapsed; the active section always opens.
       navCollapsed: ['community', 'host', 'account', 'trust', 'support'],
       toggleNavSection: (id) =>
@@ -174,6 +180,7 @@ export const useUIStore = create<UIState>()(
       storage: createJSONStorage(() => safeStorage),
       partialize: (s) => ({
         sideNavCollapsed: s.sideNavCollapsed,
+        minimalMode: s.minimalMode,
         navCollapsed: s.navCollapsed,
         quickNavLayout: s.quickNavLayout,
         aiHintsHidden: s.aiHintsHidden,

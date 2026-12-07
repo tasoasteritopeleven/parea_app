@@ -8,9 +8,11 @@ import type { EventCardImageDepth } from '../../lib/discoverCardImagePreview';
 import type { BackupEventSuggestion, PlanBTrigger } from '../../lib/conditions/backupPlan';
 import type { Event } from '../../types';
 import type { ConditionsSectionId } from '../../types/chat';
+import { useUIStore } from '../../store/uiStore';
 import { ConditionsPhotoBackdrop } from './ConditionsPhotoBackdrop';
 import { EventConditionsPanel } from './EventConditionsPanel';
 import { EventConditionsExtendedPanel } from './EventConditionsExtendedPanel';
+import { MinimalConditionsSummary } from './MinimalConditionsSummary';
 import { PlanBCompareModal } from './PlanBCompareModal';
 
 interface EventConditionsDeckProps {
@@ -78,6 +80,11 @@ export function EventConditionsDeck({
   const depth = imageDepth ?? storedDepth;
   const isFullBackdrop = depth === 'full';
   const isCancelled = !isLiveCatalogEvent(event);
+
+  const minimalMode = useUIStore((s) => s.minimalMode);
+  const [expandedInMinimal, setExpandedInMinimal] = useState(
+    Boolean(focusSection || initialPane === 1),
+  );
 
   const [activePane, setActivePane] = useState<0 | 1>(initialPane ?? 0);
   const [dragOffset, setDragOffset] = useState(0);
@@ -261,6 +268,32 @@ export function EventConditionsDeck({
     }
   };
 
+  if (minimalMode && !expandedInMinimal) {
+    return (
+      <>
+        <MinimalConditionsSummary
+          event={event}
+          headerLeft={headerLeft}
+          footer={footer}
+          bare={bare}
+          className={className}
+          onExpandFull={() => setExpandedInMinimal(true)}
+          onCompareBackups={handleCompareBackups}
+        />
+        {localPlanB && (
+          <PlanBCompareModal
+            open
+            onClose={() => setLocalPlanB(null)}
+            anchorEvent={event}
+            backups={localPlanB.backups}
+            trigger={localPlanB.trigger}
+            rainChance={localPlanB.rainChance}
+          />
+        )}
+      </>
+    );
+  }
+
   return (
     <div
       className={cn(
@@ -284,6 +317,19 @@ export function EventConditionsDeck({
             </div>
           ) : null}
 
+          <div className="flex items-center gap-1.5 shrink-0">
+            {minimalMode && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setExpandedInMinimal(false);
+                }}
+                className="tap-area min-h-7 rounded-xl border border-white/25 bg-surface-raised/85 px-2.5 text-2xs font-semibold text-ink shadow-soft backdrop-blur-md hover:bg-surface-raised"
+              >
+                {t('Σύμπτυξη', 'Simple')}
+              </button>
+            )}
           <div
             role="tablist"
             aria-label={t('Επιλογή προβολής συνθηκών', 'Conditions view selection')}
@@ -321,6 +367,7 @@ export function EventConditionsDeck({
             >
               {t('Εκτεταμένη', 'Extended')}
             </button>
+          </div>
           </div>
         </div>
 

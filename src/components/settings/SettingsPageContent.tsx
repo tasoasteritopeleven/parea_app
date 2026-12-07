@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, Lock, Eye, Globe, CreditCard, LogOut, Smartphone, Download, Laptop, Info, Palette, LayoutGrid, Image as ImageIcon, Ban, Newspaper, Bot, MessageCircle, Search, CloudSun, Activity } from 'lucide-react';
+import { ArrowRight, Bell, ChevronDown, Lock, Eye, Globe, CreditCard, LogOut, Smartphone, Download, Laptop, Info, Palette, LayoutGrid, Image as ImageIcon, Ban, Newspaper, Bot, MessageCircle, Search, CloudSun, Activity, Minimize2, SlidersHorizontal } from 'lucide-react';
 import { clearLoyaltyData } from '../../lib/loyaltyMetrics';
 import { useUIStore } from '../../store/uiStore';
 import { HomeHeroModeSetting } from './HomeHeroModeSetting';
@@ -81,9 +81,12 @@ export default function SettingsPageContent() {
   const [showBlockedUsers, setShowBlockedUsers] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [settingsSearch, setSettingsSearch] = useState('');
+  const [advancedOpenInMinimal, setAdvancedOpenInMinimal] = useState(false);
   const homeHeroMode = useStore((s) => s.homeHeroMode);
   const aiHintsHidden = useUIStore((s) => s.aiHintsHidden);
   const setAiHintsHidden = useUIStore((s) => s.setAiHintsHidden);
+  const minimalMode = useUIStore((s) => s.minimalMode);
+  const toggleMinimalMode = useUIStore((s) => s.toggleMinimalMode);
   const metricsOptOut = useUIStore((s) => s.metricsOptOut);
   const setMetricsOptOut = useUIStore((s) => s.setMetricsOptOut);
   const privacySignal = typeof navigator !== 'undefined' && ((navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true || navigator.doNotTrack === '1');
@@ -116,6 +119,7 @@ export default function SettingsPageContent() {
     const openChatIcon = searchParams.get('section') === 'chat-icon';
     if (!openAvailability && !openBuddySeek && !openChat && !openChatIcon) return;
 
+    setAdvancedOpenInMinimal(true);
     if (openAvailability) {
       setShowAvailability(true);
       requestAnimationFrame(() => {
@@ -241,6 +245,19 @@ export default function SettingsPageContent() {
           },
         },
         { icon: Palette, label: t('Εμφάνιση & θέμα', 'Appearance & Theme'), value: language === 'el' ? THEME_LABELS[theme as ThemeId]?.el : THEME_LABELS[theme as ThemeId]?.en, onClick: () => setShowThemePicker(!showThemePicker) },
+        {
+          icon: Minimize2,
+          label: t('Μινιμαλιστική προβολή', 'Minimalist view'),
+          value: minimalMode ? t('Ενεργή', 'On') : t('Πλήρης', 'Full'),
+          onClick: () => {
+            toggleMinimalMode();
+            toast.message(
+              minimalMode
+                ? t('Ενεργοποιήθηκε η πλήρης προβολή', 'Full view enabled')
+                : t('Ενεργοποιήθηκε η μινιμαλιστική προβολή', 'Minimalist view enabled'),
+            );
+          },
+        },
         { icon: LayoutGrid, label: t('Προβολή αρχικής', 'Home layout'), value: homeHeroMode === 'light' ? t('Σύντομο', 'Compact') : homeHeroMode === 'rich' ? t('Πλήρες', 'Full') : t('Ισορροπημένο', 'Balanced'), onClick: () => setShowHomeLayout(!showHomeLayout) },
         { icon: ImageIcon, label: t('Εικόνα κάρτας εκδήλωσης', 'Event card photo'), value: t(...CARD_IMAGE_DEPTH_LABELS[cardImage.depth]), onClick: () => setShowCardImage(!showCardImage) },
         {
@@ -347,8 +364,19 @@ export default function SettingsPageContent() {
     summaryEn: 'Theme, privacy, notifications, availability',
   });
 
+  const isSearching = settingsSearch.trim().length > 0;
+  const hideAdvancedInMinimal = minimalMode && !isSearching && !advancedOpenInMinimal;
+
+  const essentialMinimalItems = [
+    sections[0].items[2], // Μινιμαλιστική προβολή
+    sections[0].items[0], // Γλώσσα
+    sections[0].items[1], // Εμφάνιση & θέμα
+    sections[2].items[0], // Προτιμήσεις ειδοποιήσεων
+    sections[1].items[0], // Ορατότητα προφίλ
+  ];
+
   return (
-    <div className="max-w-full mx-auto space-y-4 animate-in slide-in-from-bottom-4 duration-500 fade-in">
+    <div className={cn('max-w-full mx-auto animate-in slide-in-from-bottom-4 duration-500 fade-in pb-24 md:pb-10', minimalMode ? 'space-y-6' : 'space-y-4')}>
       <div className="mb-2">
         <h1 className={cn(APP_TYPO.pageTitle, a.head)}>{t('Ρυθμίσεις & απόρρητο', 'Settings & Privacy')}</h1>
       </div>
@@ -365,7 +393,62 @@ export default function SettingsPageContent() {
         />
       </div>
 
-      {sections.map((section, idx) => {
+      {minimalMode && !isSearching ? (
+        <div className="space-y-5">
+          <div className="minimal-group-card overflow-hidden">
+            <div className="minimal-inset-list">
+              {essentialMinimalItems.map((item, i) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={i}
+                    {...(item.onClick ? pressable<HTMLDivElement>(() => item.onClick!()) : {})}
+                    className="group flex min-h-[52px] items-center justify-between gap-3 px-4 py-3 transition-colors cursor-pointer hover:bg-ink/[0.03]"
+                  >
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <Icon className="h-[18px] w-[18px] shrink-0 text-accent stroke-[1.6]" aria-hidden />
+                      <span className={cn('text-sm font-medium truncate', a.head)}>{item.label}</span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className={cn('card-copy font-medium', a.sub)}>{item.value}</span>
+                      <ArrowRight className="h-3.5 w-3.5 text-accent/75 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                    </div>
+                  </div>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => setAdvancedOpenInMinimal((v) => !v)}
+                aria-expanded={advancedOpenInMinimal}
+                className="flex w-full min-h-[52px] items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-ink/[0.03]"
+              >
+                <div className="flex min-w-0 items-center gap-3.5">
+                  <SlidersHorizontal className="h-[18px] w-[18px] shrink-0 text-accent stroke-[1.6]" aria-hidden />
+                  <span className={cn('text-sm font-medium truncate', a.head)}>
+                    {t('Προχωρημένες ρυθμίσεις & απόρρητο', 'Advanced settings & privacy')}
+                  </span>
+                </div>
+                <ChevronDown
+                  className={cn('h-4 w-4 shrink-0 text-accent/75 transition-transform duration-200', advancedOpenInMinimal && 'rotate-180')}
+                  aria-hidden
+                />
+              </button>
+            </div>
+          </div>
+
+          {showThemePicker && !advancedOpenInMinimal && (
+            <div ref={themePanelRef} className="scroll-mt-24">
+              <div className="minimal-group-card p-5">
+                <h3 className={cn('font-bold text-sm mb-3', a.head)}>{t('Επιλογή θέματος', 'Choose Theme')}</h3>
+                <ThemePicker variant="grid" />
+              </div>
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {!hideAdvancedInMinimal && sections.map((section, idx) => {
         const items = settingsSearch.trim()
           ? section.items.filter((item) =>
               item.label.toLowerCase().includes(settingsSearch.trim().toLowerCase()),
@@ -437,12 +520,16 @@ export default function SettingsPageContent() {
         );
       })}
 
-      <div ref={buddySeekSectionRef}>
-        <BuddySeekPrivacySettings />
-      </div>
-      <div ref={chatPrivacySectionRef} className="scroll-mt-24">
-        <ChatPrivacySettingsPanel />
-      </div>
+      {!hideAdvancedInMinimal && (
+        <>
+          <div ref={buddySeekSectionRef}>
+            <BuddySeekPrivacySettings />
+          </div>
+          <div ref={chatPrivacySectionRef} className="scroll-mt-24">
+            <ChatPrivacySettingsPanel />
+          </div>
+        </>
+      )}
 
       <Modal
         open={showBlockedUsers}
@@ -632,6 +719,7 @@ export default function SettingsPageContent() {
         </div>
       )}
 
+      {!hideAdvancedInMinimal && (
       <div ref={availabilityPanelRef}>
         <h2 className={cn("text-xs font-bold tracking-wider mb-3", a.sectionHead)}>{tu('Διαθεσιμότητα', 'Availability')}</h2>
         <Card className={a.divider}>
@@ -689,8 +777,9 @@ export default function SettingsPageContent() {
           )}
         </Card>
       </div>
+      )}
 
-      {/* Active Sessions */}
+      {!hideAdvancedInMinimal && (
       <div>
         <h2 className={cn("text-xs font-bold tracking-wider mb-3", a.sectionHead)}>{tu('Ενεργές Συνεδρίες', 'Active Sessions')}</h2>
         <Card>
@@ -724,8 +813,9 @@ export default function SettingsPageContent() {
           </div>
         </Card>
       </div>
+      )}
 
-      {/* Data Export */}
+      {!hideAdvancedInMinimal && (
       <div>
         <h2 className={cn("text-xs font-bold tracking-wider mb-3", a.sectionHead)}>{tu('Δεδομένα', 'Data')}</h2>
         <Card className="p-4">
@@ -741,24 +831,45 @@ export default function SettingsPageContent() {
           </div>
         </Card>
       </div>
+      )}
 
       {/* Logout / Delete */}
-      <div className="pt-4 space-y-3">
-        <Button
-          variant="outline"
-          className={cn("w-full", a.isDark ? "text-red-400 border-red-800/40 hover:bg-red-900/10" : "text-red-600 border-red-200 hover:bg-red-50")}
-          onClick={() => { logout(); navigate('/login'); }}
-        >
-          <LogOut className="w-4 h-4 mr-2" /> {t('Αποσύνδεση', 'Log out')}
-        </Button>
-        <button
-          type="button"
-          className={cn("w-full text-sm font-medium transition-colors py-2", a.isDark ? "text-red-500/70 hover:text-red-400" : "text-red-400 hover:text-red-600")}
-          onClick={() => setShowDeleteModal(true)}
-        >
-          {t('Διαγραφή λογαριασμού', 'Delete account')}
-        </button>
-      </div>
+      {minimalMode ? (
+        <div className="pt-2 flex flex-col items-center gap-2">
+          <button
+            type="button"
+            onClick={() => { logout(); navigate('/login'); }}
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-accent hover:bg-accent/[0.08] transition-colors"
+          >
+            <LogOut className="h-4 w-4 stroke-[1.6]" aria-hidden />
+            <span>{t('Αποσύνδεση', 'Log out')}</span>
+          </button>
+          <button
+            type="button"
+            className={cn('text-xs font-medium transition-colors py-1.5', a.isDark ? 'text-red-400/75 hover:text-red-300' : 'text-red-500/80 hover:text-red-600')}
+            onClick={() => setShowDeleteModal(true)}
+          >
+            {t('Διαγραφή λογαριασμού', 'Delete account')}
+          </button>
+        </div>
+      ) : (
+        <div className="pt-4 space-y-3">
+          <Button
+            variant="outline"
+            className={cn("w-full", a.isDark ? "text-red-400 border-red-800/40 hover:bg-red-900/10" : "text-red-600 border-red-200 hover:bg-red-50")}
+            onClick={() => { logout(); navigate('/login'); }}
+          >
+            <LogOut className="w-4 h-4 mr-2" /> {t('Αποσύνδεση', 'Log out')}
+          </Button>
+          <button
+            type="button"
+            className={cn("w-full text-sm font-medium transition-colors py-2", a.isDark ? "text-red-500/70 hover:text-red-400" : "text-red-400 hover:text-red-600")}
+            onClick={() => setShowDeleteModal(true)}
+          >
+            {t('Διαγραφή λογαριασμού', 'Delete account')}
+          </button>
+        </div>
+      )}
 
       <Modal
         open={showDeleteModal}
@@ -787,7 +898,12 @@ export default function SettingsPageContent() {
 
       {/* Version — bilingual label; build stamp stays technical */}
       <div className="text-center pt-2 pb-4">
-        <div className={cn("flex items-center justify-center gap-1 text-xs font-medium", a.isDark ? "text-gray-600" : "text-gray-300")}>
+        <div
+          className={cn(
+            "flex items-center justify-center gap-1 text-xs font-medium",
+            minimalMode ? "text-ink-muted" : a.isDark ? "text-gray-600" : "text-gray-300",
+          )}
+        >
           <Info className="w-3 h-3" aria-hidden />
           <span>{t(`Nakamas έκδ. ${APP_VERSION}`, `Nakamas v${APP_VERSION}`)}</span>
         </div>

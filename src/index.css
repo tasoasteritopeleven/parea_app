@@ -429,11 +429,10 @@ svg.lucide.icon-emphasis {
   button {
     font-size: var(--text-xs);
   }
+  h1, h2 { letter-spacing: -0.02em; text-wrap: balance; }
+  h3, h4 { letter-spacing: -0.01em; }
+  p { text-wrap: pretty; }
 }
-
-h1, h2 { letter-spacing: -0.02em; text-wrap: balance; }
-h3, h4 { letter-spacing: -0.01em; }
-p { text-wrap: pretty; }
 
 time, [data-numeric], .tabular-nums { font-variant-numeric: tabular-nums; }
 
@@ -1439,3 +1438,108 @@ time, [data-numeric], .tabular-nums { font-variant-numeric: tabular-nums; }
     inset: -6px 0;
   }
 }
+
+/* ───────────────────────────────────────────────────────────────────────────
+   Hybrid Minimal Mode Visual Layer (scoped strictly to [data-minimal="true"])
+   Combines Nakamas Warm Editorial identity with Precision Atmospheric Glass:
+   - Action (brand teal/accent) vs Attention (warm terracotta/coral)
+   - Luminous 1px rim-light borders & inset hairline dividers
+   - Frosted atmospheric menu & hero surfaces across all 10 light/dark themes
+   Zero impact on Full Mode; zero typography or control enlargement.
+   ─────────────────────────────────────────────────────────────────────────── */
+[data-minimal="true"] {
+  /* Warm terracotta-coral attention signal — WCAG AA (4.66:1) with white text */
+  --color-attention: #c84b28;
+  --color-attention-fg: #ffffff;
+
+  /* Luminous hairline rim & inset divider tokens */
+  --minimal-rim: color-mix(in srgb, var(--color-accent) 20%, var(--color-border));
+  --minimal-rim-strong: color-mix(in srgb, var(--color-accent) 36%, var(--color-border));
+  --minimal-divider: color-mix(in srgb, var(--color-ink) 8%, transparent);
+
+  /* Atmospheric hero tint & frosted glass menu tokens (Light themes) */
+  --minimal-hero-bg: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--color-accent) 13%, var(--color-surface-raised)) 0%,
+    color-mix(in srgb, var(--color-accent) 4%, var(--color-surface-raised)) 100%
+  );
+  --minimal-menu-backdrop: color-mix(in srgb, var(--color-surface) 90%, transparent);
+  --minimal-menu-panel: color-mix(in srgb, var(--color-surface-raised) 92%, transparent);
+  --minimal-menu-glow: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  --minimal-menu-close-bg: color-mix(in srgb, var(--color-surface-raised) 88%, transparent);
+}
+
+[data-theme$="-dark"][data-minimal="true"] {
+  /* Luminous coral pill with dark ink — WCAG AA/AAA (6.5:1) */
+  --color-attention: #eb7652;
+  --color-attention-fg: #180b07;
+
+  /* Crisp 1px luminous rim & clean inset hairlines on dark glass */
+  --minimal-rim: color-mix(in srgb, var(--color-accent) 34%, rgba(255, 255, 255, 0.08));
+  --minimal-rim-strong: color-mix(in srgb, var(--color-accent) 52%, rgba(255, 255, 255, 0.14));
+  --minimal-divider: rgba(255, 255, 255, 0.11);
+
+  /* Atmospheric midnight glass surfaces */
+  --minimal-hero-bg: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--color-accent) 22%, #0c171d) 0%,
+    color-mix(in srgb, var(--color-accent) 8%, #0b1218) 100%
+  );
+  --minimal-menu-backdrop: rgba(7, 12, 16, 0.88);
+  --minimal-menu-panel: rgba(12, 20, 26, 0.86);
+  --minimal-menu-glow: color-mix(in srgb, var(--color-accent) 24%, transparent);
+  --minimal-menu-close-bg: rgba(255, 255, 255, 0.07);
+}
+
+/* Deep midnight-slate refinement for classic-dark in Minimal Mode */
+[data-theme="classic-dark"][data-minimal="true"] {
+  --color-surface: #0b1215;
+  --color-surface-raised: #111b1f;
+  --color-border: rgba(45, 212, 191, 0.16);
+  --color-border-strong: rgba(45, 212, 191, 0.28);
+}
+
+/* Attention badge & dot (unread counts / notifications only) */
+[data-minimal="true"] .minimal-attention-badge {
+  background-color: var(--color-attention);
+  color: var(--color-attention-fg);
+}
+[data-minimal="true"] .minimal-attention-dot {
+  background-color: var(--color-attention);
+}
+
+/* Unified precision grouped container with subtle 1px accent rim */
+[data-minimal="true"] .minimal-group-card {
+  background-color: var(--color-surface-raised);
+  border: 1px solid var(--minimal-rim);
+  border-radius: 1.5rem;
+  box-shadow: var(--shadow-soft);
+}
+
+/* Atmospheric hero surface (Next Night strip & Menu highlight card) */
+[data-minimal="true"] .minimal-hero-surface {
+  background: var(--minimal-hero-bg);
+  border: 1px solid var(--minimal-rim-strong);
+  box-shadow: var(--shadow-soft);
+}
+
+/* Inset hairline dividers (never touch outer container edges) */
+[data-minimal="true"] .minimal-inset-list > * {
+  position: relative;
+}
+[data-minimal="true"] .minimal-inset-list > * + *::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 1rem;
+  right: 1rem;
+  height: 1px;
+  background-color: var(--minimal-divider);
+  pointer-events: none;
+}
+
+/* Subtle glass polish for Minimal Mode top/bottom chrome */
+[data-minimal="true"] .minimal-chrome-surface {
+  border-color: var(--minimal-divider);
+}
+

@@ -1,5 +1,5 @@
 // Entry point for our pages
-import { useEffect, lazy, Suspense } from "react";
+import { useEffect, useState, lazy, Suspense } from "react";
 import { Routes, Route, useLocation, useNavigate, Navigate } from "react-router-dom";
 import { AnimatePresence } from "motion/react";
 import { AppShell } from "./components/layout/AppShell";
@@ -70,6 +70,13 @@ export default function App() {
   const currentUser = useStore((state) => state.currentUser);
   const onboardingCompleted = useStore((state) => state.onboardingCompleted);
   const demoMode = useStore((state) => state.demoMode);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
 
   // Instant navigation: while the browser is idle, fetch the pages people open
   // next (Home from the login page; the main destinations once signed in).
@@ -146,6 +153,22 @@ export default function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      {mapsQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
       <RouteLifecycle />
       <OfflineBanner />
       <CspViolationToast />

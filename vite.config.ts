@@ -68,7 +68,9 @@ export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
   const disableHmr = process.env.DISABLE_HMR === 'true' || Boolean(process.env.APPLET_ID);
   const googleMapsKey =
+    process.env.VITE_GOOGLE_MAPS_API_KEY ||
     env.VITE_GOOGLE_MAPS_API_KEY ||
+    process.env.VITE_GOOGLE_MAPS_PLATFORM_KEY ||
     env.VITE_GOOGLE_MAPS_PLATFORM_KEY ||
     '';
   return {

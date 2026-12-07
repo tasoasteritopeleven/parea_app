@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { useLanguage } from '../../lib/i18n';
 import { useChatStore } from '../../store/chatStore';
 import { useStore } from '../../store';
+import { useUIStore } from '../../store/uiStore';
 import { useChatPermission } from '../../lib/chatPermissions';
 import type { ChatMessage, ChatReplyRef, Conversation } from '../../types/chat';
 import { GroupChatStatusStrip } from './GroupChatStatusStrip';
@@ -57,6 +58,7 @@ export function ChatWindow({
   stackIndex: number;
 }) {
   const { t } = useLanguage();
+  const minimalMode = useUIStore((s) => s.minimalMode);
   const viewer = useStore((s) => s.currentUser);
   const users = useStore((s) => s.users);
   const events = useStore((s) => s.events);
@@ -264,7 +266,7 @@ export function ChatWindow({
             </button>
           </header>
 
-          {perm.canSend && (
+          {perm.canSend && !minimalMode && (
             <SmartLinkDiscoveryBanner onOpenPicker={() => setSmartLinkOpen(true)} />
           )}
 
@@ -488,6 +490,7 @@ export function ChatWindow({
 
           <div className="shrink-0 min-h-0 max-h-[55%] overflow-y-auto pb-[env(safe-area-inset-bottom,0px)]">
           <QuickReplies
+            maxItems={minimalMode ? 3 : undefined}
             onSelect={(q) => {
               if (!viewer || !perm.canSend) return;
               sendRichMessage({
