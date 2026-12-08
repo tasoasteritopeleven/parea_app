@@ -45,7 +45,20 @@ window.addEventListener('unhandledrejection', (e) => {
 
 (window as Window & { gm_authFailure?: () => void }).gm_authFailure = () => {
   markGoogleMapsAuthFailed();
+  window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
   bootLog.debug('Google Maps authentication failed; falling back to OpenStreetMap.');
+};
+
+const origConsoleError = console.error;
+console.error = (...args: unknown[]) => {
+  origConsoleError.apply(console, args);
+  const msg = args.map((a) => String(a)).join(' ');
+  if (isGoogleMapsKeyError(msg)) {
+    markGoogleMapsAuthFailed();
+  }
+  if (msg.includes('OverQuotaMapError') || msg.includes('QuotaExceededError')) {
+    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+  }
 };
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; error: unknown }> {

@@ -1,4 +1,6 @@
 import { useStore } from '../store';
+import { useUIStore } from '../store/uiStore';
+import HomeMinimal from '../components/home/HomeMinimal';
 import HomeClassic from './HomeClassic';
 import HomeVibrant from './HomeVibrant';
 import HomeVibrantDark from './HomeVibrantDark';
@@ -11,6 +13,8 @@ import HomeActiveBuddiesDark from './HomeActiveBuddiesDark';
 
 export default function Home() {
   const theme = useStore((s) => s.theme);
+  const minimalMode = useUIStore((s) => s.minimalMode);
+  if (minimalMode) return <HomeMinimal />;
   switch (theme) {
     case 'vibrant':
       return <HomeVibrant />;

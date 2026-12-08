@@ -313,7 +313,7 @@ export function EventConditionsChip({
         ) : (
           <CloudSun className="h-3.5 w-3.5" aria-hidden />
         )}
-        {labelled && <span className="ml-0.5">{t('Πριν πας', 'Before you go')}</span>}
+        {labelled && <span>{t('Πριν πας', 'Before you go')}</span>}
       </button>
 
       <Modal

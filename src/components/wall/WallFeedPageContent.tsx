@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Bookmark, Eye, Newspaper, CircleDot, Search, X } from 'lucide-react';
+import { ArrowLeft, Bookmark, Eye, Newspaper, CircleDot, PenLine, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useLanguage } from '../../lib/i18n';
 import { useStore } from '../../store';
+import { useUIStore } from '../../store/uiStore';
 import { useWallAccess, useWallStore } from '../../store/wallStore';
 import { canViewPost, graphConnected, tagShownOnProfile, visiblePosts } from '../../lib/audience';
-import { APP_TYPO } from '../../lib/typographyTokens';
+import { APP_TYPO, HOME_TYPO } from '../../lib/typographyTokens';
 import { PAGE_FILL } from '../layout/PageShell';
 import { cn } from '../../lib/utils';
 import { Chip } from '../common/Chip';
@@ -34,9 +35,12 @@ export default function WallFeedPageContent() {
   const feedSeenAt = useWallStore((s) => s.feedSeenAt);
   const markFeedSeen = useWallStore((s) => s.markFeedSeen);
   const access = useWallAccess();
+  const minimalMode = useUIStore((s) => s.minimalMode);
   const [searchParams, setSearchParams] = useSearchParams();
   const [filter, setFilter] = useState<FeedFilter>('all');
   const [wallSearch, setWallSearch] = useState(() => searchParams.get('q') ?? '');
+  const [searchOpenInMinimal, setSearchOpenInMinimal] = useState(() => Boolean(searchParams.get('q')));
+  const [composerOpenInMinimal, setComposerOpenInMinimal] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
   const [showSaved, setShowSaved] = useState(false);
   const savedByViewer = useWallStore((s) => s.savedPostIds);
@@ -147,34 +151,66 @@ export default function WallFeedPageContent() {
   ];
 
   return (
-    <div className={cn(PAGE_FILL, 'space-y-4 pb-8 md:pb-6 animate-in fade-in duration-300')}>
-      <div className="flex flex-col gap-1">
-        <h1 className={cn(APP_TYPO.pageTitle, 'flex items-center gap-2 text-ink')}>
-          <Newspaper className="h-5 w-5" aria-hidden /> {t('Τοίχος Nakamas', 'Nakamas Wall')}
-        </h1>
-        <div className="relative mt-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden />
-          <input
-            type="search"
-            value={wallSearch}
-            onChange={(e) => setWallSearch(e.target.value)}
-            placeholder={t('Αναζήτηση στον τοίχο…', 'Search the wall…')}
-            aria-label={t('Αναζήτηση στον τοίχο', 'Search the wall')}
-            className="h-9 w-full rounded-full border border-border bg-surface pl-9 pr-8 text-sm font-medium text-ink outline-none placeholder:text-ink-muted focus:ring-2 focus:ring-accent"
-          />
-          {wallSearch && (
-            <button
-              type="button"
-              onClick={() => setWallSearch('')}
-              className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:bg-surface-raised hover:text-ink"
-              aria-label={t('Καθαρισμός αναζήτησης', 'Clear search')}
-            >
-              <X className="h-3.5 w-3.5" aria-hidden />
-            </button>
+    <div className={cn(minimalMode ? 'mx-auto max-w-2xl space-y-6 pb-24 md:pb-10' : cn(PAGE_FILL, 'space-y-4 pb-8 md:pb-6'), 'animate-in fade-in duration-300')}>
+      <div className={cn('flex flex-col', minimalMode ? 'gap-3.5' : 'gap-2')}>
+        <div className="flex items-center justify-between gap-2">
+          <h1 className={cn(APP_TYPO.pageTitle, 'flex items-center gap-2 text-ink')}>
+            {!minimalMode && <Newspaper className="h-5 w-5" aria-hidden />}
+            {t('Τοίχος Nakamas', 'Nakamas Wall')}
+          </h1>
+          {minimalMode && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSearchOpenInMinimal((v) => !v)}
+                aria-expanded={searchOpenInMinimal || Boolean(wallSearch)}
+                aria-label={t('Αναζήτηση στον τοίχο', 'Search the wall')}
+                className={cn(
+                  'inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors',
+                  searchOpenInMinimal || wallSearch
+                    ? 'bg-accent-soft text-accent-strong'
+                    : 'bg-ink/[0.045] text-ink-muted hover:text-ink hover:bg-ink/[0.08]',
+                )}
+              >
+                <Search className="h-4 w-4" aria-hidden />
+              </button>
+              <button
+                type="button"
+                onClick={() => setComposerOpenInMinimal((v) => !v)}
+                aria-expanded={composerOpenInMinimal}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent px-3 text-xs font-semibold text-accent-fg hover:bg-accent-strong transition-colors"
+              >
+                <PenLine className="h-3.5 w-3.5" aria-hidden />
+                {t('Νέα δημοσίευση', 'Write post')}
+              </button>
+            </div>
           )}
         </div>
+        {(!minimalMode || searchOpenInMinimal || Boolean(wallSearch)) && (
+          <div className="relative mt-0.5">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden />
+            <input
+              type="search"
+              value={wallSearch}
+              onChange={(e) => setWallSearch(e.target.value)}
+              placeholder={t('Αναζήτηση στον τοίχο…', 'Search the wall…')}
+              aria-label={t('Αναζήτηση στον τοίχο', 'Search the wall')}
+              className="search-control h-9 w-full rounded-2xl border border-border bg-surface-raised pl-9 pr-8 text-ink outline-none placeholder:text-ink-muted focus:border-accent focus:ring-2 focus:ring-accent/20"
+            />
+            {wallSearch && (
+              <button
+                type="button"
+                onClick={() => setWallSearch('')}
+                className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:bg-surface-raised hover:text-ink"
+                aria-label={t('Καθαρισμός αναζήτησης', 'Clear search')}
+              >
+                <X className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            )}
+          </div>
+        )}
       </div>
-      <ChatStoriesStrip compact />
+      {!minimalMode && <ChatStoriesStrip compact />}
       {focusId && (
         <div className="space-y-2">
           <button
@@ -220,9 +256,11 @@ export default function WallFeedPageContent() {
         </div>
       )}
 
-      <div ref={composerRef}>
-        <PostComposer />
-      </div>
+      {(!minimalMode || composerOpenInMinimal) && (
+        <div ref={composerRef}>
+          <PostComposer focusOnOpen={minimalMode && composerOpenInMinimal} onPosted={() => setComposerOpenInMinimal(false)} />
+        </div>
+      )}
 
       <div className="sticky top-1 z-10 -mx-1 space-y-2 bg-surface/95 px-1 py-1 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
         <div
@@ -230,19 +268,39 @@ export default function WallFeedPageContent() {
           role="group"
           aria-label={t('Φίλτρο ροής', 'Feed filter')}
         >
-          {filters.map((f) => (
-            <Chip
-              key={f.id}
-              active={filter === f.id}
-              onClick={() => setFilter(f.id)}
-              title={t(f.hintEl, f.hintEn)}
-              aria-label={`${t(f.el, f.en)}, ${byFilter[f.id].length}. ${t(f.hintEl, f.hintEn)}`}
-              className="shrink-0 whitespace-nowrap"
-            >
-              {t(f.el, f.en)}
-              <span className="ml-1 tabular-nums font-medium opacity-70">{byFilter[f.id].length}</span>
-            </Chip>
-          ))}
+          {filters.map((f) =>
+            minimalMode ? (
+              <button
+                key={f.id}
+                type="button"
+                aria-pressed={filter === f.id}
+                onClick={() => setFilter(f.id)}
+                title={t(f.hintEl, f.hintEn)}
+                className={cn(
+                  HOME_TYPO.filterChip,
+                  'shrink-0 rounded-full px-3.5 transition-colors whitespace-nowrap',
+                  filter === f.id
+                    ? 'bg-ink text-surface font-bold'
+                    : 'bg-ink/[0.045] text-ink-muted hover:text-ink hover:bg-ink/[0.08]',
+                )}
+              >
+                {t(f.el, f.en)}
+                <span className="ml-1 tabular-nums opacity-70">{byFilter[f.id].length}</span>
+              </button>
+            ) : (
+              <Chip
+                key={f.id}
+                active={filter === f.id}
+                onClick={() => setFilter(f.id)}
+                title={t(f.hintEl, f.hintEn)}
+                aria-label={`${t(f.el, f.en)}, ${byFilter[f.id].length}. ${t(f.hintEl, f.hintEn)}`}
+                className="shrink-0 whitespace-nowrap"
+              >
+                {t(f.el, f.en)}
+                <span className="ml-1 tabular-nums font-medium opacity-70">{byFilter[f.id].length}</span>
+              </Chip>
+            ),
+          )}
         </div>
         {newCount > 0 && filter === 'all' && (
           <p className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted" role="status">
@@ -269,8 +327,12 @@ export default function WallFeedPageContent() {
           character="crew"
           actionLabel={t('Γράψε δημοσίευση', 'Write a post')}
           onAction={() => {
-            composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            composerRef.current?.querySelector('textarea')?.focus();
+            if (minimalMode) {
+              setComposerOpenInMinimal(true);
+            } else {
+              composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              composerRef.current?.querySelector('textarea')?.focus();
+            }
           }}
           askAi
           askPrompt={

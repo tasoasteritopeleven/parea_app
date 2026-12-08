@@ -4,6 +4,7 @@ import { MessageCircle } from 'lucide-react';
 import { useLanguage } from '../../lib/i18n';
 import { popupDockRightCss, POPUP_MD_PX } from '../../lib/popupChatLayout';
 import { useChatStore } from '../../store/chatStore';
+import { useUIStore } from '../../store/uiStore';
 import { useFittedOpenConversation } from '../../hooks/useFittedOpenConversation';
 import { useViewportWidth } from '../../hooks/useViewportWidth';
 import { PopupChatLauncher } from './PopupChatLauncher';
@@ -25,6 +26,7 @@ export function PopupChatRoot() {
   const fitActiveWindowsToViewport = useChatStore((s) => s.fitActiveWindowsToViewport);
   const openConversation = useFittedOpenConversation();
   const conversations = useChatStore((s) => s.conversations);
+  const minimalMode = useUIStore((s) => s.minimalMode);
   const vw = useViewportWidth();
   const pathname = useLocation().pathname;
   // On a group chat page the composer sits at the bottom: float above it.
@@ -69,9 +71,13 @@ export function PopupChatRoot() {
 
   const desktopStack = vw >= POPUP_MD_PX && shown.length > 0;
   const dockRight = desktopStack ? popupDockRightCss(shown.length) : undefined;
-  // Phone sheets fill the screen; the hat would cover the composer. Web popups
-  // park the hat to the left of the stack so it stays a way to open more chats.
-  const hideHat = onChatPage || inboxOpen || (windows.length > 0 && vw < POPUP_MD_PX);
+  // Phone sheets fill the screen; the hat would cover the composer. In Minimalist
+  // mode, chats live cleanly in the primary nav bar so nothing overlaps cards.
+  const hideHat =
+    onChatPage ||
+    inboxOpen ||
+    minimalMode ||
+    (vw < POPUP_MD_PX && windows.length > 0);
 
   return (
     <>

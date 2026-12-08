@@ -7,7 +7,7 @@ import {
   Compass, CalendarCheck, ShieldCheck, Menu, Bell,
   Grid, Hash, TrendingUp, Bookmark, History, Flag, Library,
   Users, UserPlus, Settings, HelpCircle, Plus, User, X, MapPin, Calendar, PlusSquare, CreditCard, BadgeCheck, Terminal, Search, MessageSquare, Newspaper,
-  Trophy, Zap, ChevronsLeft, ChevronsRight, ChevronDown, BookOpen
+  Trophy, Zap, ChevronsLeft, ChevronsRight, ChevronDown, BookOpen, Minimize2, Maximize2
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useStore } from '../../store';
@@ -21,6 +21,7 @@ import { PlansFormingSheetGate } from '../buddySeek/PlansFormingSheetGate';
 import { PlansFormingHeaderButton, PlansFormingMobileFab } from '../buddySeek/PlansFormingMobileFab';
 import { MobileDock } from './MobileDock';
 import { BottomNav } from './BottomNav';
+import { MinimalMenuOverlay } from './MinimalMenuOverlay';
 import { prefetchPath } from '../../lib/routeLoaders';
 import { PopupChatRoot } from '../chat/PopupChatRoot';
 import { DemoModeBanner } from '../common/DemoModeBanner';
@@ -331,6 +332,9 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
   const unreadNotificationCount = useUnreadCount();
   const { isOpen: notificationsOpen, toggle: toggleNotifications } = useNotificationsToggle();
   const [searchValue, setSearchValue] = useState('');
+  const minimalMode = useUIStore((s) => s.minimalMode);
+  const toggleMinimalMode = useUIStore((s) => s.toggleMinimalMode);
+  const setCommandPaletteOpen = useUIStore((s) => s.setCommandPaletteOpen);
   // While Nakamas AI is docked the main column is narrower: secondary chrome waits for 2xl.
   const copilotDocked = useCopilotStore((s) => s.open) && isDesktopDock;
 
@@ -339,6 +343,114 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
       navigate(`/?search=${encodeURIComponent(searchValue.trim())}`);
     }
   };
+
+  if (minimalMode) {
+    const minimalLinks = [
+      { to: '/', el: 'Ανακάλυψη', en: 'Discover' },
+      { to: '/plans', el: 'Πλάνα', en: 'Plans' },
+      { to: '/chats', el: 'Συνομιλίες', en: 'Chats' },
+      { to: '/profile', el: 'Προφίλ', en: 'Profile' },
+    ];
+    return (
+      <nav
+        aria-label={t('Μινιμαλιστική πλοήγηση', 'Minimalist navigation')}
+        className={cn(
+          'relative z-topnav flex items-center justify-between gap-2 px-4 lg:px-6 h-14 border-b border-border/80 shrink-0',
+          tok.topNav,
+        )}
+      >
+        <div className="flex items-center gap-6 min-w-0">
+          <NakamasLogo />
+          <div className="hidden md:flex items-center gap-1">
+            {minimalLinks.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.to === '/'}
+                onMouseEnter={() => prefetchPath(item.to)}
+                onFocus={() => prefetchPath(item.to)}
+                className={({ isActive }) =>
+                  cn(
+                    'px-3 py-1.5 rounded-lg text-sm font-medium transition-colors',
+                    isActive
+                      ? 'text-ink bg-ink/[0.06] font-semibold'
+                      : 'text-ink-muted hover:text-ink hover:bg-ink/[0.04]',
+                  )
+                }
+              >
+                {t(item.el, item.en)}
+              </NavLink>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setCommandPaletteOpen(true)}
+            aria-label={t('Γρήγορη αναζήτηση', 'Quick search')}
+            title={t('Γρήγορη αναζήτηση (⌘K)', 'Quick search (⌘K)')}
+            className="tap-area hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-full text-ink-muted hover:text-ink hover:bg-ink/[0.05] transition-colors"
+          >
+            <Search className="h-[18px] w-[18px]" aria-hidden />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/create')}
+            aria-label={t('Δημιουργία εκδήλωσης', 'Create event')}
+            title={t('Δημιουργία εκδήλωσης', 'Create event')}
+            className="tap-area inline-flex h-8 w-8 sm:h-9 sm:w-auto sm:px-3 items-center justify-center gap-1.5 rounded-full bg-accent text-xs font-semibold text-accent-fg hover:bg-accent-strong transition-colors"
+          >
+            <Plus className="h-4 w-4 shrink-0" aria-hidden />
+            <span className="hidden lg:inline">{t('Νέο', 'New')}</span>
+          </button>
+
+          <CopilotLauncher quiet />
+
+          <button
+            type="button"
+            aria-pressed={notificationsOpen}
+            aria-label={unreadNotificationCount > 0 ? `${t('Ειδοποιήσεις', 'Notifications')} (${unreadNotificationCount})` : t('Ειδοποιήσεις', 'Notifications')}
+            onMouseEnter={() => prefetchPath('/notifications')}
+            onClick={() => toggleNotifications()}
+            className={cn(
+              'tap-area relative inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full transition-colors',
+              notificationsOpen ? 'bg-ink/[0.07] text-accent' : 'text-ink-muted hover:text-ink hover:bg-ink/[0.05]',
+            )}
+          >
+            <Bell className="h-[18px] w-[18px]" aria-hidden />
+            {unreadNotificationCount > 0 && (
+              <span className="minimal-attention-dot absolute right-1.5 top-1.5 h-2 w-2 rounded-full ring-2 ring-surface-raised" aria-hidden />
+            )}
+          </button>
+
+          <button
+            type="button"
+            data-minimal-mode-toggle
+            aria-pressed={true}
+            onClick={toggleMinimalMode}
+            title={t('Επιστροφή στην πλήρη προβολή', 'Return to full view')}
+            aria-label={t('Επιστροφή στην πλήρη προβολή', 'Return to full view')}
+            className="tap-area inline-flex h-8 sm:h-9 items-center gap-1 rounded-full border border-accent/35 bg-accent-soft px-2.5 sm:px-3 text-xs font-semibold text-accent-strong hover:bg-accent/15 transition-colors"
+          >
+            <Maximize2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span>{t('Πλήρης', 'Full')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onMenuClick}
+            aria-label={t('Όλες οι σελίδες', 'All pages')}
+            title={t('Όλες οι σελίδες', 'All pages')}
+            className="tap-area inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full text-ink-muted hover:text-ink hover:bg-ink/[0.05] transition-colors"
+          >
+            <Menu className="h-5 w-5" aria-hidden />
+          </button>
+        </div>
+      </nav>
+    );
+  }
 
   return (
     <nav className={cn("relative z-topnav flex items-center justify-between px-4 lg:px-4 py-[10px] border-b h-header shrink-0 overflow-visible", tok.topNav)}>
@@ -377,6 +489,24 @@ export function TopNav({ onMenuClick }: { onMenuClick?: () => void }) {
 
         {/* Nakamas AI — the copilot that can act anywhere in the app (Φ24) */}
         <CopilotLauncher />
+
+        {/* 1-tap switch to refined Minimalist Mode */}
+        <button
+          type="button"
+          data-minimal-mode-toggle
+          aria-pressed={false}
+          onClick={toggleMinimalMode}
+          aria-label={t('Απλή (μινιμαλιστική) προβολή', 'Simple (minimalist) view')}
+          title={t('Απλή (μινιμαλιστική) προβολή', 'Simple (minimalist) view')}
+          className={cn(
+            'tap-area inline-flex h-9 items-center gap-1.5 rounded-full border border-border px-2.5 text-xs font-semibold transition-colors',
+            tok.muted,
+            'hover:text-ink hover:bg-black/5 dark:hover:bg-white/10',
+          )}
+        >
+          <Minimize2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className="hidden sm:inline">{t('Απλή', 'Simple')}</span>
+        </button>
 
         {/* Settings — one tap from every screen */}
         <button
@@ -508,6 +638,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const tok = useThemeStyles();
   const copilotOpen = useCopilotStore((s) => s.open);
   const plansSidebarOpen = useStore((s) => s.plansFormingSidebarOpen);
+  const minimalMode = useUIStore((s) => s.minimalMode);
   const isWideDesktop = useMediaQuery('(min-width: 1280px)');
   const maintenanceMode = useStore((s) => s.adminSafeguards.maintenanceMode);
   const { pathname } = useLocation();
@@ -553,6 +684,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div
       ref={shellRef}
       data-theme={theme}
+      data-minimal={minimalMode ? 'true' : undefined}
       className={cn("flex flex-col h-screen w-full font-sans antialiased overflow-hidden", tok.shell)}
     >
       <a
@@ -562,11 +694,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         {t('Μετάβαση στο περιεχόμενο', 'Skip to content')}
       </a>
       {/* In the layout flow (not fixed), so it never covers the logo, header or rails. */}
-      <DemoModeBanner />
+      {!minimalMode && <DemoModeBanner />}
       <div className="flex flex-1 min-h-0 w-full">
-      <SideNav />
-      {isMobileMenuOpen && (
-        <div className="md:hidden fixed inset-0 z-modal flex">
+      {!minimalMode && <SideNav />}
+      {isMobileMenuOpen && minimalMode && (
+        <MinimalMenuOverlay open={isMobileMenuOpen} onClose={() => setIsMobileMenuOpen(false)} />
+      )}
+      {isMobileMenuOpen && !minimalMode && (
+        <div className="fixed inset-0 z-modal flex md:hidden">
           <button type="button" tabIndex={-1} aria-hidden="true" className="fixed inset-0 bg-black/50 cursor-default" onClick={() => setIsMobileMenuOpen(false)} />
           <div className={cn("relative w-64 max-w-sm h-full shadow-soft-lg flex flex-col z-modal", tok.sideNav)}>
             <div className="h-header flex items-center justify-between px-4 border-b border-[#E5E7EB] shrink-0">
@@ -594,7 +729,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                   ? 'p-0 md:p-4 min-h-0 flex flex-col'
                   /* Do not use `p-4` with `pb-safe`: same-specificity shorthand
                      can wipe the dock clearance and bury the last card. */
-                  : 'px-4 pt-4 pb-safe md:px-5 md:py-4',
+                  : minimalMode
+                    ? 'px-4 pt-6 pb-safe md:px-6 md:py-7'
+                    : 'px-4 pt-4 pb-safe md:px-5 md:py-4',
               )}
             >
               {maintenanceMode && (
@@ -606,6 +743,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               {children}
             </div>
           </main>
+        {!minimalMode && (
         <footer className="hidden md:flex h-8 px-4 border-t border-border bg-surface text-xs text-ink-muted items-center justify-between shrink-0">
           <div className="flex space-x-4">
             <span>{t(`Nakamas έκδ. ${APP_VERSION}`, `Nakamas v${APP_VERSION}`)}</span>
@@ -620,17 +758,18 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Link to="/trust" className="hover:text-ink transition-colors">{t('Πώς λειτουργεί η αξιοπιστία', 'How trust works')}</Link>
           </div>
         </footer>
+        )}
           <BottomNav />
-          <PlansFormingMobileFab />
-          <MobileDock />
+          {!minimalMode && <PlansFormingMobileFab />}
+          {!minimalMode && <MobileDock />}
         </div>
         {/* The docked copilot replaces the plans-forming rail while open (both live on the right edge). */}
-        {showPlansRail && plansSidebarOpen && (
+        {!minimalMode && showPlansRail && plansSidebarOpen && (
           <Suspense fallback={<div aria-hidden className="hidden xl:block w-[300px] 2xl:w-[340px] shrink-0" />}>
             <PlansFormingSidebar />
           </Suspense>
         )}
-        {showPlansRail && <PlansFormingSidebarReopenTab />}
+        {!minimalMode && showPlansRail && <PlansFormingSidebarReopenTab />}
         {copilotOpen && (
           <Suspense fallback={null}>
             <CopilotPanel />

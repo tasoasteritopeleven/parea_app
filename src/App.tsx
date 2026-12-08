@@ -1,5 +1,5 @@
 // Entry point for our pages
-import { useEffect, lazy, Suspense } from "react";
+import { useEffect, useState, lazy, Suspense } from "react";
 import { Routes, Route, useLocation, useNavigate, Navigate } from "react-router-dom";
 import { AnimatePresence } from "motion/react";
 import { AppShell } from "./components/layout/AppShell";
@@ -11,6 +11,7 @@ import { RequireAdmin } from "./components/auth/RequireAdmin";
 import { RequireOrganizer } from "./components/auth/RequireOrganizer";
 import { CopilotBridge } from "./components/copilot/CopilotBridge";
 import { useStore } from "./store";
+import { useLanguage } from "./lib/i18n";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { PageLoading } from "./components/common/PageLoading";
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -64,12 +65,43 @@ function isPublicPath(pathname: string): boolean {
   return /^\/i\/[^/]+(\/r)?$/.test(pathname) || /^\/venue\/[^/]+$/.test(pathname) || /^\/embed\/organizer\/[^/]+$/.test(pathname);
 }
 
+function MapsQuotaBanner({ show }: { show: boolean }) {
+  const { t } = useLanguage();
+  if (!show) return null;
+  return (
+    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+      <span>
+        {t(
+          'Το όριο του Google Maps έφτασε. Αν είσαι ο κάτοχος της εφαρμογής, δες τις ',
+          'Google Maps Platform quota reached. If you are the app owner, visit the ',
+        )}
+        <a
+          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline font-semibold text-amber-950 hover:text-amber-800"
+        >
+          {t('οδηγίες στον ιστότοπο Maps', 'maps developer site')}
+        </a>
+        {t(' για ενημέρωση του λογαριασμού.', ' for instructions to update your account.')}
+      </span>
+    </div>
+  );
+}
+
 export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
   const currentUser = useStore((state) => state.currentUser);
   const onboardingCompleted = useStore((state) => state.onboardingCompleted);
   const demoMode = useStore((state) => state.demoMode);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
 
   // Instant navigation: while the browser is idle, fetch the pages people open
   // next (Home from the login page; the main destinations once signed in).
@@ -146,6 +178,7 @@ export default function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <MapsQuotaBanner show={mapsQuotaExceeded} />
       <RouteLifecycle />
       <OfflineBanner />
       <CspViolationToast />
