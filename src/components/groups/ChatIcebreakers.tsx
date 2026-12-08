@@ -31,7 +31,7 @@ export function ChatIcebreakers({ eventTitle, interests, onSuggest, menuItem = f
             ];
       const pick = fallbacks[Math.floor(Math.random() * fallbacks.length)];
       onSuggest(pick);
-      toast.message(t('Πρόταση icebreaker (τοπική)', 'Icebreaker suggestion (offline)'));
+      toast.message(t('Μια ιδέα για να ξεκινήσει η κουβέντα', 'An idea to get the conversation going'));
       return;
     }
 
@@ -46,15 +46,30 @@ export function ChatIcebreakers({ eventTitle, interests, onSuggest, menuItem = f
     }
   };
 
+  const label = t('Ιδέα για κουβέντα', 'Conversation starter');
+  if (menuItem) {
+    return (
+      <button
+        type="button"
+        role="menuitem"
+        onClick={handleClick}
+        disabled={loading}
+        aria-busy={loading || undefined}
+        className="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-medium text-ink hover:bg-surface disabled:opacity-50"
+      >
+        {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Lightbulb className="h-4 w-4" aria-hidden />}
+        {label}
+      </button>
+    );
+  }
   return (
     <button
       type="button"
-      role={menuItem ? 'menuitem' : undefined}
       onClick={handleClick}
       disabled={loading}
       className="text-gray-400 hover:text-brand hover:bg-cyan-50 rounded-full transition-colors p-2 min-h-8 min-w-8 flex items-center justify-center disabled:opacity-50"
-      title={t('Πρόταση icebreaker (AI)', 'AI icebreaker suggestion')}
-      aria-label={t('Πρόταση icebreaker', 'Icebreaker suggestion')}
+      title={label}
+      aria-label={label}
     >
       {loading ? (
         <Loader2 className="h-5 w-5 animate-spin" />

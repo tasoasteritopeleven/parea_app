@@ -49,8 +49,8 @@ export function GroupMergeModal({
     const id = suggestMerge(fromGroup.id, toGroup.id, mode, message || undefined);
     toast.success(t('Πρόταση συγχώνευσης εστάλη', 'Merge suggestion sent'), {
       action: {
-        label: t('Inbox', 'Inbox'),
-        onClick: () => navigate('/inbox'),
+        label: t('Συνομιλίες', 'Chats'),
+        onClick: () => navigate('/chats'),
       },
     });
     onClose();

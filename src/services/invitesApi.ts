@@ -4,56 +4,18 @@
  * working with the invite on this device only, and says so. No error is
  * logged for a missing API — that is an expected state, not a fault.
  */
-import { appEnv } from '../lib/config/env';
+import { jsonInit as json, softCall as call } from './softApi';
+import type { InviteCard } from '../lib/inviteCard';
 import type { InviteResponse } from '../types/outings';
 
-export interface InviteCardDto {
-  eventId: string;
-  eventTitle: string;
-  date: string;
-  time: string;
-  area: string;
-  category: string;
-  coverId: string;
-  hostFirstName: string;
-  members: number;
-  targetSize: number;
-  closed: boolean;
-}
+/** The public card — one definition for app, link and server (src/lib/inviteCard.ts). */
+export type InviteCardDto = InviteCard;
 
 export interface PublicInviteDto {
   card: InviteCardDto;
   going: number;
   maybe: number;
 }
-
-const TIMEOUT_MS = 4000;
-
-function url(path: string): string {
-  return `${appEnv.apiBaseUrl.replace(/\/$/, '')}${path}`;
-}
-
-async function call(path: string, init: RequestInit = {}): Promise<{ status: number; body: unknown } | null> {
-  if (typeof fetch !== 'function') return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  try {
-    const res = await fetch(url(path), { ...init, signal: controller.signal });
-    const isJson = (res.headers.get('content-type') ?? '').includes('application/json');
-    // A static host answers every path with index.html — that is «no API», not an invite.
-    if (!isJson) return null;
-    return { status: res.status, body: await res.json().catch(() => null) };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-const json = (body: unknown, extra: Record<string, string> = {}): RequestInit => ({
-  headers: { 'Content-Type': 'application/json', ...extra },
-  body: JSON.stringify(body),
-});
 
 function randomHex(byteCount: number): string {
   const bytes = new Uint8Array(byteCount);

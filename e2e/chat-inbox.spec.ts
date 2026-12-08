@@ -49,6 +49,14 @@ async function expectMenuItemAboveStrip(page: Page, item: ReturnType<Page['getBy
 test.describe('Nakamas Chat preview', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
+  test('hat inbox includes and opens legacy membership conversations', async ({ page }) => {
+    await enterDemoGuest(page);
+    const sheet = await openInbox(page);
+    await sheet.getByRole('button', { name: /Workshop: UX Basics/ }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.locator('[data-chat-window]').getByText(/Workshop: UX Basics/)).toBeVisible();
+  });
+
   test('home shows only the selected chat hat, not the chooser', async ({ page }) => {
     await enterDemoGuest(page);
     await expect(chatsButton(page)).toBeVisible();
@@ -145,7 +153,8 @@ test.describe('Nakamas Chat preview', () => {
   test('the floated straw hat opens plan chats', async ({ page }) => {
     await enterDemoGuest(page);
     const btn = chatsButton(page);
-    await expect(btn.locator('svg[data-straw-hat="plan"]')).toBeVisible();
+    // The default hat is a photo; a drawn plan view is the fallback.
+    await expect(btn.locator('[data-straw-hat="photo"], svg[data-straw-hat="plan"]').first()).toBeVisible();
     await btn.click();
     const sheet = inbox(page);
     await expect(sheet).toBeVisible();
@@ -225,7 +234,7 @@ test.describe('Nakamas Chat preview', () => {
     await expect(voice).toBeVisible();
     await expectMenuItemAboveStrip(page, voice);
     await expect(page.getByRole('menuitem', { name: /Βιντεοκλήση|Video call/ })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: /Πολυμέσα και stories|Media and stories/ })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /Πολυμέσα και ιστορίες|Media and stories/ })).toBeVisible();
   });
 
   test('keyboard focus on a message reveals reply and react', async ({ page }) => {
@@ -295,7 +304,8 @@ test.describe('Nakamas Chat desktop hat', () => {
   test('floated straw hat opens plan chats', async ({ page }) => {
     await enterDemoGuest(page);
     const btn = chatsButton(page);
-    await expect(btn.locator('svg[data-straw-hat="plan"]')).toBeVisible();
+    // The default hat is a photo; a drawn plan view is the fallback.
+    await expect(btn.locator('[data-straw-hat="photo"], svg[data-straw-hat="plan"]').first()).toBeVisible();
     const sheet = await openInbox(page);
     await sheet.getByRole('button', { name: /^Κλείσιμο$|^Close$/ }).click();
     await expect(sheet).toHaveCount(0);
@@ -386,9 +396,9 @@ test.describe('Nakamas Chat popup fit', () => {
     await page.getByRole('button', { name: /Nakamas Support/ }).click();
     await page.getByRole('button', { name: /Διοργανωτής · Ωδείο|Organizer/ }).click();
     await page.getByRole('button', { name: /Maria/ }).first().click();
-    const search = page.getByPlaceholder(/Αναζήτηση συνομιλιών|Search conversations/);
-    await search.fill('Workshop');
-    await page.getByRole('button', { name: /Workshop: UX Basics/ }).click();
+    const sheet = await openInbox(page);
+    await sheet.getByRole('button').filter({ hasText: /Summer Cinema/ }).click();
+    await expect(sheet).toHaveCount(0);
     const windows = page.locator('[data-chat-window]');
     await expect(windows).toHaveCount(2);
     await expect(page.getByRole('button', { name: /Επαναφορά συνομιλίας|Restore conversation/ })).toHaveCount(2);
@@ -403,6 +413,28 @@ test.describe('Nakamas Chat popup fit', () => {
 
 test.describe('Nakamas Chat restore vs hat picker', () => {
   test.use({ viewport: { width: 1024, height: 768 } });
+
+  test('a narrow desktop shows only the popups that fit; the rest wait as restore chips', async ({ page }) => {
+    await enterDemoGuest(page);
+    await page.goto('/chats');
+    const search = page.getByPlaceholder(/Αναζήτηση συνομιλιών|Search conversations/);
+    await search.fill('Workshop');
+    await page.getByRole('button', { name: /Workshop: UX Basics/ }).click();
+    await search.fill('');
+    await page.getByRole('button', { name: /Nakamas Support/ }).click();
+    await page.getByRole('button', { name: /Διοργανωτής · Ωδείο|Organizer/ }).click();
+    const windows = page.locator('[data-chat-window]');
+    await expect(windows).toHaveCount(2);
+    for (let i = 0; i < 2; i++) {
+      const box = await windows.nth(i).boundingBox();
+      expect(box && box.x >= 0 && box.x + box.width <= 1024).toBe(true);
+    }
+    const restore = page.getByRole('button', { name: /Επαναφορά συνομιλίας: Workshop|Restore conversation: Workshop/ });
+    await expect(restore).toBeVisible();
+    await restore.click();
+    await expect(windows).toHaveCount(2);
+    await expect(windows.getByText(/Workshop: UX Basics/)).toBeVisible();
+  });
 
   test('minimizing the last popup keeps restore tappable', async ({ page }) => {
     await enterDemoGuest(page);

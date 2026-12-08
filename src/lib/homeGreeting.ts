@@ -19,7 +19,7 @@ export function getMotivation(t: (gr: string, en: string) => string): string {
     );
   if (h < 17)
     return t(
-      'Απογευματινή ενέργεια — κάνε την να μετράει.',
+      'Απογευματινή ενέργεια — κάνε τη να μετράει.',
       'Afternoon energy — make it count.',
     );
   return t(

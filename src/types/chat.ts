@@ -116,6 +116,55 @@ export interface Conversation {
   arrivedAt?: string;
 }
 
+export type ChatSmartRefKind =
+  | 'conditions_card'
+  | 'conditions_weather'
+  | 'conditions_traffic'
+  | 'conditions_route'
+  | 'conditions_transport'
+  | 'conditions_cost'
+  | 'conditions_checklist'
+  | 'conditions_vibe'
+  | 'conditions_attendance'
+  | 'conditions_dates'
+  | 'compare'
+  | 'day_combo'
+  | 'plan_b'
+  | 'event'
+  | 'group'
+  | 'route';
+
+export type ConditionsSectionId =
+  | 'readiness'
+  | 'weather'
+  | 'commute'
+  | 'transport'
+  | 'cost'
+  | 'hourly'
+  | 'traffic'
+  | 'attendance'
+  | 'vibe'
+  | 'checklist'
+  | 'plan_b'
+  | 'dates';
+
+export interface ChatSmartRef {
+  id: string;
+  kind: ChatSmartRefKind;
+  eventId?: string;
+  eventIds?: string[];
+  groupId?: string;
+  routePath?: string;
+  labelEl: string;
+  labelEn: string;
+  sectionId?: ConditionsSectionId;
+  meta?: {
+    suggestedDates?: Array<{ labelEl: string; labelEn: string; startTime: string }>;
+    priority?: 'overall' | 'weather' | 'easy_access' | 'cost';
+    note?: string;
+  };
+}
+
 export interface ChatMessage {
   id: string;
   conversationId: string;
@@ -135,6 +184,7 @@ export interface ChatMessage {
   media?: ChatMediaAttachment;
   poll?: ChatPoll;
   storyRef?: ChatStoryRef;
+  smartRefs?: ChatSmartRef[];
   editedAt?: string;
   pinned?: boolean;
   readBy?: string[];

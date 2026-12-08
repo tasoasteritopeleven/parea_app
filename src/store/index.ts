@@ -1,5 +1,6 @@
 import { Users } from "lucide-react";
 import { create } from "zustand";
+import { safeStorage } from '../lib/safeStorage';
 import { persist, createJSONStorage } from "zustand/middleware";
 import { Event } from "../types";
 import type { User } from "../types";
@@ -7,11 +8,18 @@ import { mockEvents } from "../data/mockEvents";
 import { mockGroups } from "../data/mockGroups";
 import { mockCalendarPlanEvents, mockCalendarPlanGroups } from "../data/mockCalendarPlan";
 import { coerceAuthoredSeasonToLive } from "../lib/demoCatalogDates";
-import { withFreshCatalogDates } from "../lib/catalogAuthoredSchedule";
+import { preserveScheduleOverrides, withFreshCatalogDates } from "../lib/catalogAuthoredSchedule";
+import { groupsAfterReschedule, reopenGroupsForMovedEvents, withDateAcceptance } from "../lib/dateAcceptance";
 import { eventCoverUrl } from "../lib/eventCover";
+import { formatPlanWhen } from "../lib/dateLocale";
 import { isLiveCatalogEvent } from "../lib/eventDisplay";
-import { lockedMiniOutingFixtureIds, withFreshMiniOutingDates, type MapLocation } from "../lib/miniOutings";
+import { lockedMiniOutingFixtureIds, preserveLockedFixtureDates, withFreshMiniOutingDates, type MapLocation } from "../lib/miniOutings";
 import { applyDefaultCardImageDepthIfUnset } from "../lib/discoverCardImagePreview";
+import {
+  DEFAULT_CONDITIONS_COVER_THEME,
+  isConditionsCoverTheme,
+  type ConditionsCoverTheme,
+} from '../lib/conditionsCoverThemes';
 import { mockUsers, currentUser } from "../data/mockUsers";
 import { mockNotifications } from "../data/mockNotifications";
 import { fetchTicketmasterEvents, isTicketmasterConfigured } from "../services/eventApi";
@@ -39,6 +47,7 @@ import { legacyVisibilityToMode } from "../types/buddySeek";
 import type { AppNotification } from "../data/mockNotifications";
 import { normalizeAppNotification } from "../lib/notificationsUtil";
 import { createEventOnApi, updateEventOnApi } from "../services/eventsApi";
+import { addGroupRoomMember, ensureGroupRoom, removeGroupRoomMember } from "../services/chatRoomsApi";
 import { audienceToProfileVisibility } from "../lib/audience";
 import { mockOutingEvents, mockOutingGroups, withOutingPatches, withOutingPeople } from "../data/mockOutings";
 import {
@@ -55,6 +64,7 @@ import { canJoinGroup as gateJoinGroup, fitsGenderMode } from "../lib/outings";
 import { STRIKE_RELIABILITY } from "../lib/consequences";
 import type { GroupGenderMode, Strike } from "../types/outings";
 import { pendingFeedbackEvents, shouldBlockJoinForFeedback } from "../lib/feedbackDue";
+import { dailyChallengeMet, groupMessageDates, localDay } from '../lib/achievements';
 
 export interface FeedbackData {
   eventId: string;
@@ -75,6 +85,7 @@ export interface CommitmentHold {
 }
 
 export type HomeHeroMode = 'light' | 'balanced' | 'rich';
+export type { ConditionsCoverTheme };
 
 export type ConnectionRequestOutcome = 'sent' | 'accepted' | 'exists' | 'connected' | 'blocked' | 'invalid';
 
@@ -187,6 +198,8 @@ interface AppState extends OutingsSlice {
   setTheme: (theme: string) => void;
   homeHeroMode: HomeHeroMode;
   setHomeHeroMode: (mode: HomeHeroMode) => void;
+  conditionsCoverTheme: ConditionsCoverTheme;
+  setConditionsCoverTheme: (theme: ConditionsCoverTheme) => void;
   events: Event[];
   groups: typeof mockGroups;
   users: typeof mockUsers;
@@ -234,6 +247,12 @@ interface AppState extends OutingsSlice {
   createEvent: (event: Partial<Event> & { title: string }) => void;
   updateEvent: (eventId: string, patch: Partial<Event>) => void;
   cancelEvent: (eventId: string) => void;
+  /** Organizer moves a cancelled or rained-off event to a new slot; its groups are asked to confirm again. */
+  rescheduleEvent: (eventId: string, date: string, time: string) => void;
+  acceptRescheduledDate: (groupId: string) => void;
+  /** When each person says they could make a new date for this event (weekends, weekday evenings, weekday mornings). */
+  eventAvailability: Record<string, Record<string, string[]>>;
+  setEventAvailability: (eventId: string, userId: string, slots: string[]) => void;
   archiveEvent: (eventId: string) => void;
   publishMeetingPoint: (groupId: string, meetingPoint: string) => void;
   sendGroupAnnouncement: (groupId: string, textEl: string, textEn: string) => void;
@@ -439,7 +458,7 @@ function applyGroupDiscount(
     if (g.id !== groupId) return g;
     const event = events.find((e) => e.id === g.eventId);
     const unlock = Boolean(event && shouldUnlockGroupDiscount(g, event));
-    const fill = g.status === 'pending' && g.members.length >= g.targetSize;
+    const fill = g.status === 'pending' && !g.dateAcceptedBy && g.members.length >= g.targetSize;
     if (!unlock && !fill) return g;
     const next = { ...g, ...(unlock ? { discountUnlocked: true } : {}), ...(fill ? { status: 'confirmed' as const } : {}) };
     // Φ27 — the unlocked discount comes with a code the whole group sees.
@@ -469,15 +488,34 @@ export const useStore = create<AppState>()(
   setTheme: (theme) => set({ theme }),
   homeHeroMode: 'balanced',
   setHomeHeroMode: (homeHeroMode) => set({ homeHeroMode }),
+  conditionsCoverTheme: DEFAULT_CONDITIONS_COVER_THEME,
+  setConditionsCoverTheme: (conditionsCoverTheme) => set({ conditionsCoverTheme }),
   events: seedEvents(),
   eventsLoading: false,
   eventsSource: 'mock',
   hydrateEventsFromApi: (apiEvents) =>
     set((state) => {
-      const apiIds = new Set(apiEvents.map((e) => e.id));
+      // Demo ids follow this device's rolling schedule, as at start-up, so the
+      // same event never shows one date on Plans and another on its own page.
+      // Booked fixtures keep the date the person joined, not a later seed.
+      const locked = lockedMiniOutingFixtureIds(state.groups, seedGroups());
+      const live = preserveScheduleOverrides(
+        preserveLockedFixtureDates(
+          withFreshMiniOutingDates(
+            coerceAuthoredSeasonToLive(withFreshCatalogDates(apiEvents)),
+            new Date(),
+            locked,
+          ),
+          state.events,
+          locked,
+        ),
+        state.events,
+      );
+      const apiIds = new Set(live.map((e) => e.id));
       const extras = state.events.filter((e) => !apiIds.has(e.id));
       return {
-        events: extras.length ? [...apiEvents, ...extras] : apiEvents,
+        events: extras.length ? [...live, ...extras] : live,
+        groups: reopenGroupsForMovedEvents(state.groups, state.events, live),
         eventsSource: extras.length ? 'mixed' : 'api',
         eventsLoading: false,
       };
@@ -683,7 +721,9 @@ export const useStore = create<AppState>()(
     }
   },
 
-  joinGroup: (groupId) =>
+  joinGroup: (groupId) => {
+    const me = get().currentUser;
+    const already = get().groups.find((g) => g.id === groupId)?.members.includes(me?.id ?? '');
     set((state) => {
       if (!state.currentUser) return state;
       const userId = state.currentUser.id;
@@ -701,7 +741,7 @@ export const useStore = create<AppState>()(
       if (!gate.ok) return state;
       let groups = state.groups.map((g) =>
         g.id === groupId && !g.members.includes(userId)
-          ? { ...g, members: [...g.members, userId], waitlist: (g.waitlist ?? []).filter((id) => id !== userId) }
+          ? withDateAcceptance({ ...g, members: [...g.members, userId], waitlist: (g.waitlist ?? []).filter((id) => id !== userId) })
           : g,
       );
       groups = applyGroupDiscount(groups, state.events, groupId);
@@ -746,9 +786,15 @@ export const useStore = create<AppState>()(
         groups,
         notifications: [...readyRows, ...state.notifications],
       };
-    }),
+    });
+    if (me && !already && get().groups.find((g) => g.id === groupId)?.members.includes(me.id)) {
+      void addGroupRoomMember(groupId, me.id, me.id);
+    }
+  },
 
-  leaveGroup: (groupId) =>
+  leaveGroup: (groupId) => {
+    const me = get().currentUser;
+    const before = get().groups.find((g) => g.id === groupId)?.members ?? [];
     set((state) => {
       if (!state.currentUser) return state;
       const uid = state.currentUser.id;
@@ -787,7 +833,7 @@ export const useStore = create<AppState>()(
           blockedUserIds: state.blockedUserIds,
           price: event?.isPaid ? event.price : 0,
         });
-        nextGroup = handed.group;
+        nextGroup = withDateAcceptance(handed.group);
         toUserId = handed.toUserId;
         newHostId = handed.newHostId;
       }
@@ -800,7 +846,7 @@ export const useStore = create<AppState>()(
         start > Date.now() &&
         start - Date.now() < LATE_CANCEL_MS;
       let strikes = state.strikes;
-      let people = { users: state.users, currentUser: state.currentUser };
+      let people: { users: User[]; currentUser: User | null } = { users: state.users, currentUser: state.currentUser };
       const notifications = [...state.notifications];
       const note = (
         messageGr: string,
@@ -907,15 +953,31 @@ export const useStore = create<AppState>()(
         notifications,
         commitmentHolds,
       };
-    }),
+    });
+    if (!me) return;
+    const after = get().groups.find((g) => g.id === groupId)?.members ?? [];
+    const added = after.find((id) => !before.includes(id));
+    const left = before.includes(me.id) && !after.includes(me.id);
+    // Add the waitlist winner while this client is still a host/member on the
+    // server, then drop the leaver. The other order forbids the add.
+    const finishLeave = () => {
+      if (left) void removeGroupRoomMember(groupId, me.id, me.id);
+    };
+    if (added) void addGroupRoomMember(groupId, added, me.id).then(finishLeave, finishLeave);
+    else finishLeave();
+  },
 
-  addMemberToGroup: (groupId, userId) =>
+  addMemberToGroup: (groupId, userId) => {
+    const me = get().currentUser;
+    const already = get().groups.find((g) => g.id === groupId)?.members.includes(userId);
     set((state) => {
       const target = state.groups.find((g) => g.id === groupId);
       // Never grow a cancelled group (tip confirmation rule + roster integrity).
       if (!target || target.status === 'cancelled' || target.members.includes(userId)) return state;
       let groups = state.groups.map((g) =>
-        g.id === groupId ? { ...g, members: [...g.members, userId], waitlist: (g.waitlist ?? []).filter((id) => id !== userId) } : g,
+        g.id === groupId
+          ? withDateAcceptance({ ...g, members: [...g.members, userId], waitlist: (g.waitlist ?? []).filter((id) => id !== userId) })
+          : g,
       );
       groups = applyGroupDiscount(groups, state.events, groupId);
       const after = groups.find((g) => g.id === groupId);
@@ -965,7 +1027,11 @@ export const useStore = create<AppState>()(
         groups,
         notifications: [...(ready ? readyRows : [...peerRows, selfRow]), ...state.notifications],
       };
-    }),
+    });
+    if (me && !already && get().groups.find((g) => g.id === groupId)?.members.includes(userId)) {
+      void addGroupRoomMember(groupId, userId, me.id);
+    }
+  },
 
   createGroup: (eventId, targetSize, options) => {
     let createdId: string | null = null;
@@ -997,10 +1063,15 @@ export const useStore = create<AppState>()(
         groups: [...state.groups, newGroup],
       };
     });
+    if (createdId) {
+      const host = get().currentUser?.id;
+      if (host) void ensureGroupRoom(createdId, host);
+    }
     return createdId;
   },
 
-  becomeEventHost: (eventId) =>
+  becomeEventHost: (eventId) => {
+    const before = new Set(get().groups.filter((g) => g.eventId === eventId).map((g) => g.id));
     set((state) => {
       if (!state.currentUser) return state;
       const uid = state.currentUser.id;
@@ -1040,7 +1111,14 @@ export const useStore = create<AppState>()(
         currentUser: { ...state.currentUser, isOrganizer: true },
         users: state.users.map((u) => (u.id === uid ? { ...u, isOrganizer: true } : u)),
       };
-    }),
+    });
+    const me = get().currentUser?.id;
+    if (!me) return;
+    for (const g of get().groups.filter((x) => x.eventId === eventId)) {
+      if (!before.has(g.id) || g.hostId === me) void ensureGroupRoom(g.id, me);
+      if (g.members.includes(me)) void addGroupRoomMember(g.id, me, me);
+    }
+  },
 
   createEvent: (event) => {
     const state = get();
@@ -1065,6 +1143,7 @@ export const useStore = create<AppState>()(
       currentUser: { ...state.currentUser, isOrganizer: true },
       users: state.users.map((u) => (u.id === uid ? { ...u, isOrganizer: true } : u)),
     });
+    void ensureGroupRoom(newGroup.id, uid);
     void createEventOnApi(newEvent).catch(() => undefined);
   },
 
@@ -1096,9 +1175,9 @@ export const useStore = create<AppState>()(
     for (let i = 0; i < memberIds.length; i++) {
       get().addNotification({
         id: `n_cancel_${stamp}_${i}`,
-        type: 'group',
-        messageGr: 'Η εκδήλωση ακυρώθηκε. Δες τα σχέδιά σου για εναλλακτικές.',
-        messageEn: 'The event was cancelled. Check My plans for alternatives.',
+        type: 'conditions',
+        messageGr: 'Η εκδήλωση ακυρώθηκε. Δες τις καλύτερες νέες ημερομηνίες και πες πότε μπορείς.',
+        messageEn: 'The event was cancelled. See the best new dates and say when you can make it.',
         timeGr: 'μόλις τώρα',
         timeEn: 'just now',
         read: false,
@@ -1107,6 +1186,57 @@ export const useStore = create<AppState>()(
       });
     }
   },
+
+  rescheduleEvent: (eventId, date, time) => {
+    const event = get().events.find((e) => e.id === eventId);
+    if (!event) return;
+    const memberIds = Array.from(new Set(get().groups.filter((g) => g.eventId === eventId).flatMap((g) => g.members)));
+    set((state) => ({
+      events: state.events.map((e) =>
+        e.id === eventId ? { ...e, date, time, status: 'active' as const, scheduleOverride: true } : e,
+      ),
+      // Everyone confirms the new date again; nobody is silently moved.
+      groups: groupsAfterReschedule(state.groups, eventId),
+      eventsSource: 'mixed',
+    }));
+    void updateEventOnApi(eventId, { date, time, status: 'active', scheduleOverride: true }).catch(() => undefined);
+    const stamp = Date.now();
+    memberIds.forEach((uid, i) =>
+      get().addNotification({
+        id: `n_resched_${stamp}_${i}`,
+        type: 'conditions',
+        messageGr: `Νέα ημερομηνία για «${event.title}»: ${formatPlanWhen(date, time, 'el')}. Δες αν σου ταιριάζει.`,
+        messageEn: `New date for “${event.title}”: ${formatPlanWhen(date, time, 'en')}. Check that it suits you.`,
+        timeGr: 'μόλις τώρα',
+        timeEn: 'just now',
+        read: false,
+        eventId,
+        forUserId: uid,
+      }),
+    );
+  },
+
+  acceptRescheduledDate: (groupId) => {
+    const uid = get().currentUser?.id;
+    if (!uid) return;
+    set((state) => ({
+      groups: state.groups.map((g) => {
+        if (g.id !== groupId || g.status !== 'pending' || !g.dateAcceptedBy || !g.members.includes(uid)) return g;
+        const event = state.events.find((e) => e.id === g.eventId);
+        if (!event || event.status === 'cancelled' || event.status === 'archived') return g;
+        return withDateAcceptance({ ...g, dateAcceptedBy: [...new Set([...g.dateAcceptedBy, uid])] });
+      }),
+    }));
+  },
+
+  eventAvailability: {},
+  setEventAvailability: (eventId, userId, slots) =>
+    set((state) => ({
+      eventAvailability: {
+        ...state.eventAvailability,
+        [eventId]: { ...(state.eventAvailability[eventId] ?? {}), [userId]: slots },
+      },
+    })),
 
   archiveEvent: (eventId) =>
     set((state) => ({
@@ -1369,8 +1499,10 @@ export const useStore = create<AppState>()(
 
   dailyChallengeClaimedOn: null,
   claimDailyChallenge: (amount) => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay();
     if (get().dailyChallengeClaimedOn === today) return false;
+    const { messages, conversations } = useChatStore.getState();
+    if (!dailyChallengeMet(groupMessageDates(messages, conversations, get().currentUser?.id))) return false;
     set({ dailyChallengeClaimedOn: today });
     get().awardXp(amount, 'Ημερήσια πρόκληση', 'Daily challenge');
     return true;
@@ -1910,6 +2042,7 @@ export const useStore = create<AppState>()(
           title: event?.title ?? 'Nakamas',
           participantUserIds: group.members,
           meetingPoint: event?.locationArea,
+          selfUserId: snap.currentUser?.id,
         });
       }
     }
@@ -2159,6 +2292,7 @@ export const useStore = create<AppState>()(
           title: event?.title ?? 'Nakamas',
           participantUserIds: group.members,
           meetingPoint: event?.locationArea,
+          selfUserId: snap.currentUser?.id,
         });
         const stamp = Date.now();
         for (let i = 0; i < group.members.length; i++) {
@@ -2305,19 +2439,24 @@ export const useStore = create<AppState>()(
             seedMsg.has(r.id) ? { ...r, message: seedMsg.get(r.id) } : r,
           );
         }
+        if (!isConditionsCoverTheme(p.conditionsCoverTheme)) {
+          p.conditionsCoverTheme = DEFAULT_CONDITIONS_COVER_THEME;
+        }
         return p as never;
       },
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => safeStorage),
       partialize: (state) => ({
         savedEvents: state.savedEvents,
         theme: state.theme,
         homeHeroMode: state.homeHeroMode,
+        conditionsCoverTheme: state.conditionsCoverTheme,
         waitlistedEvents: state.waitlistedEvents,
         feedbackSubmitted: state.feedbackSubmitted,
         onboardingCompleted: state.onboardingCompleted,
         recentSearches: state.recentSearches,
         lastResumePath: state.lastResumePath,
         commitmentHolds: state.commitmentHolds,
+        eventAvailability: state.eventAvailability,
         companyRequests: state.companyRequests,
         companyRequestPreferences: state.companyRequestPreferences,
         companyJoinRequests: state.companyJoinRequests,
@@ -2353,6 +2492,7 @@ export const useStore = create<AppState>()(
         followedOrganizerIds: state.followedOrganizerIds,
         govWalletInterest: state.govWalletInterest,
         seeAgainPicks: state.seeAgainPicks,
+        seeAgainAnnounced: state.seeAgainAnnounced,
       }),
       merge: (persisted, current) => {
         const p = persisted as Record<string, unknown> | undefined;
@@ -2383,17 +2523,22 @@ export const useStore = create<AppState>()(
         };
 
         const groups = mergeById(current.groups, p.groups);
-        const events = withFreshMiniOutingDates(
-          coerceAuthoredSeasonToLive(
-            withFreshCatalogDates(
-              mergeById(current.events, p.events).map((e) => {
-                const cover = eventCoverUrl(e);
-                return e.imageUrl === cover ? e : { ...e, imageUrl: cover };
-              }),
+        const mergedEvents = mergeById(current.events, p.events).map((e) => {
+          const cover = eventCoverUrl(e);
+          return e.imageUrl === cover ? e : { ...e, imageUrl: cover };
+        });
+        const locked = lockedMiniOutingFixtureIds(groups, current.groups);
+        const events = preserveScheduleOverrides(
+          preserveLockedFixtureDates(
+            withFreshMiniOutingDates(
+              coerceAuthoredSeasonToLive(withFreshCatalogDates(mergedEvents)),
+              new Date(),
+              locked,
             ),
+            mergedEvents,
+            locked,
           ),
-          new Date(),
-          lockedMiniOutingFixtureIds(groups, current.groups),
+          mergedEvents,
         );
         // isAdmin comes only from the trusted seeds, never from persisted
         // (user-editable) localStorage state.
@@ -2457,6 +2602,9 @@ export const useStore = create<AppState>()(
           followedOrganizerIds: Array.isArray(p.followedOrganizerIds) ? (p.followedOrganizerIds as string[]) : [],
           govWalletInterest: Boolean(p.govWalletInterest),
           seeAgainPicks: Array.isArray(p.seeAgainPicks) ? (p.seeAgainPicks as typeof current.seeAgainPicks) : current.seeAgainPicks,
+          seeAgainAnnounced: Array.isArray(p.seeAgainAnnounced)
+            ? (p.seeAgainAnnounced as unknown[]).filter((k): k is string => typeof k === 'string').slice(-500)
+            : current.seeAgainAnnounced,
         };
       },
     },

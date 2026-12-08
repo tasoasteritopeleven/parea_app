@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useStore } from '../store';
+import { useChatStore } from '../store/chatStore';
 import { useLanguageStore } from '../store/languageStore';
 import { availableActions, getAction, toFunctionDeclarations } from './actions';
 import type { ActionResult, ActionRuntime } from './types';
@@ -97,6 +98,14 @@ describe('copilot action registry', () => {
     expect(useStore.getState().theme).toBe('bento-dark');
     res.undo?.();
     expect(useStore.getState().theme).toBe('bento');
+  });
+
+  it('keeps the Classic family when asked for dark', async () => {
+    useStore.getState().setTheme('classic');
+    await run('set_theme', { theme: 'dark' });
+    expect(useStore.getState().theme).toBe('classic-dark');
+    await run('set_theme', { theme: 'light' });
+    expect(useStore.getState().theme).toBe('classic');
   });
 
   it('changes the persisted UI language', async () => {
@@ -213,5 +222,30 @@ describe('copilot action registry', () => {
     expect(res.ok).toBe(true);
     expect(useStore.getState().currentUser?.bio).toBe(before);
     expect(navigated.at(-1)).toMatch(/^\/profile/);
+  });
+
+  it('refuses send_group_message when the group chat is frozen', async () => {
+    useStore.getState().login('u1');
+    const me = useStore.getState().currentUser!;
+    const group = useStore.getState().groups.find((g) => g.members.includes(me.id) && g.status !== 'cancelled')!;
+    const convId = useChatStore.getState().ensureEventGroupConversation({
+      groupId: group.id,
+      eventId: group.eventId,
+      title: 'Frozen group',
+      participantUserIds: group.members,
+      selfUserId: me.id,
+    });
+    useChatStore.setState({
+      conversations: useChatStore.getState().conversations.map((c) =>
+        c.id === convId ? { ...c, status: 'frozen' } : c,
+      ),
+      messages: useChatStore.getState().messages.filter((m) => m.conversationId !== convId || m.senderType === 'system'),
+    });
+    const before = useChatStore.getState().messages.length;
+    const res = await run('send_group_message', { event: group.eventId, text: 'Γεια από Copilot' });
+    expect(res.ok).toBe(false);
+    expect(res.el).toBe('Παγωμένη από συντονισμό');
+    expect(res.en).toBe('Frozen by moderation');
+    expect(useChatStore.getState().messages).toHaveLength(before);
   });
 });

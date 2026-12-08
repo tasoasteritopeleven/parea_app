@@ -20,6 +20,8 @@ import {
   type AuthUser,
 } from './server/auth.ts';
 import { buildCsp, cspHeaderName, cspMode } from './server/csp.ts';
+import { parseTravelQuery, routingConfigured, travelTime } from './server/travelTime.ts';
+import { cachedForecastBody, parseForecastQuery } from './server/forecast.ts';
 import {
   INVITE_ID_PATTERN,
   addResponse,
@@ -31,7 +33,46 @@ import {
   upsertInvite,
   validHostKey,
 } from './server/invitesStore.ts';
+import { listMatches, openSeeAgainDb, sanitizePicks, submitPicks, validSeeAgainId } from './server/seeAgainStore.ts';
+import { CallRegistry, PendingCallJoinGate, iceServersFromEnv, sanitizeCallSignal, type CallMode } from './server/calls.ts';
+import { buildReport, openMetricsDb, recordPing } from './server/loyaltyMetrics.ts';
+import { sanitizePing } from './src/lib/loyaltyCore.ts';
 import {
+  addRoomMember,
+  aliases as chatAliases,
+  chatMembersOf,
+  ensureDirectTrusted,
+  ensureGroupTrusted,
+  getRoom,
+  identitiesFor,
+  isChatMember,
+  isChatMemberAny,
+  isChatMemberAsync,
+  isRoomHost,
+  onMemberRemoved,
+  openChatRoomsDb,
+  removeRoomMember,
+  useChatRoomsDb,
+} from './server/chatMembership.ts';
+import {
+  GROUP_ID_PATTERN,
+  HOLD_ID_PATTERN,
+  cancelHold,
+  cancelHoldForGroup,
+  createHold,
+  decideHold,
+  hasActiveGroupHold,
+  linkHoldToGroup,
+  markMemberPaid,
+  markPaidByHostKey,
+  openTicketHoldsDb,
+  readHold,
+  readHoldForMember,
+  sanitizeHoldCard,
+  validKey,
+} from './server/ticketHolds.ts';
+import {
+  CHAT_ID_PATTERN,
   EVENT_ID_PATTERN,
   RateLimiter,
   SECURITY_HEADERS,
@@ -55,8 +96,20 @@ const __dirname = dirname(__filename);
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const DEV_PREVIEW_ORIGINS = !IS_PRODUCTION
+  ? [
+      process.env.APP_URL,
+      ...(process.env.NG_ALLOWED_HOSTS ?? '')
+        .split(',')
+        .map((h) => h.trim())
+        .filter(Boolean)
+        .map((h) => (h.startsWith('http') ? h : `https://${h}`)),
+    ]
+      .filter((v): v is string => Boolean(v && !v.includes('MY_APP_URL')))
+      .join(',')
+  : '';
 const ORIGIN_POLICY: OriginPolicy = {
-  allowed: parseAllowedOrigins(process.env.ALLOWED_ORIGINS),
+  allowed: parseAllowedOrigins([process.env.ALLOWED_ORIGINS, DEV_PREVIEW_ORIGINS].filter(Boolean).join(',')),
   isProduction: IS_PRODUCTION,
 };
 // Firebase ID-token verification when a project id is configured (server/auth.ts).
@@ -73,15 +126,22 @@ interface RealtimeMessage {
 }
 
 async function startServer() {
+  useChatRoomsDb(openChatRoomsDb());
   const app = express();
   const httpServer = createHttpServer(app);
   // Socket.IO: same origin-policy as HTTP (was `origin: '*'`).
+  const requestHost = (headers: { host?: string; 'x-forwarded-host'?: string | string[] }) => {
+    const fwd = headers['x-forwarded-host'];
+    const firstFwd = Array.isArray(fwd) ? fwd[0] : fwd?.split(',')[0]?.trim();
+    return (!IS_PRODUCTION && firstFwd) || headers.host;
+  };
   const io = new Server(httpServer, {
     cors: {
       origin: (origin, cb) => cb(null, isOriginAllowed(origin, undefined, ORIGIN_POLICY)),
     },
-    allowRequest: (req, cb) => cb(null, isOriginAllowed(req.headers.origin, req.headers.host, ORIGIN_POLICY)),
-    maxHttpBufferSize: 16_000,
+    allowRequest: (req, cb) => cb(null, isOriginAllowed(req.headers.origin, requestHost(req.headers), ORIGIN_POLICY)),
+    // Room for a WebRTC offer (Φ29 calls); chat bodies keep their own, much smaller limit.
+    maxHttpBufferSize: 32_000,
   });
 
   app.disable('x-powered-by');
@@ -92,8 +152,11 @@ async function startServer() {
   const CSP_HEADER = IS_PRODUCTION ? cspHeaderName(cspMode(process.env)) : null;
   const CSP_VALUE = buildCsp(process.env, { reportUri: '/api/csp-report' });
   app.use((req, res, next) => {
-    // Φ27 — only the read-only organizer widget may be framed by other sites.
-    for (const [k, v] of Object.entries(headersForPath(req.path, SECURITY_HEADERS))) res.setHeader(k, v);
+    // Φ27 — only the read-only organizer widget may be framed by other sites (dev preview allows iframe embedding).
+    for (const [k, v] of Object.entries(headersForPath(req.path, SECURITY_HEADERS))) {
+      if (!IS_PRODUCTION && (k === 'X-Frame-Options' || k === 'Cross-Origin-Opener-Policy')) continue;
+      res.setHeader(k, v);
+    }
     if (CSP_HEADER) res.setHeader(CSP_HEADER, cspForPath(CSP_VALUE, req.path));
     next();
   });
@@ -124,14 +187,14 @@ async function startServer() {
   // CORS: same-origin always; cross-origin only from ALLOWED_ORIGINS (and localhost in dev).
   app.use('/api', (req, res, next) => {
     const origin = req.headers.origin;
-    if (!isOriginAllowed(origin, req.headers.host, ORIGIN_POLICY)) {
+    if (!isOriginAllowed(origin, requestHost(req.headers), ORIGIN_POLICY)) {
       return res.status(403).json({ error: 'Origin not allowed' });
     }
     if (origin) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Invite-Key');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Invite-Key, X-Demo-User, X-Host-Key, X-Venue-Key');
     }
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
@@ -269,6 +332,285 @@ async function startServer() {
     res.json({ responses: result });
   });
 
+  // «Ξανά μαζί» — picks stay on the server; only mutual matches come back.
+  // Identity: a verified (non-guest) Firebase user. Without Firebase, local
+  // development accepts the demo id the app declares; production refuses it
+  // unless ALLOW_DEMO_IDENTITY=true (a public demo), because anyone could
+  // claim to be anyone and so create matches between two other people.
+  const seeAgainDb = openSeeAgainDb();
+  const seeAgainLimiter = new RateLimiter(30, 60_000);
+  const demoIdentityAllowed = AUTH.mode === 'off' && (!IS_PRODUCTION || process.env.ALLOW_DEMO_IDENTITY === 'true');
+  const actorIdentities = (req: express.Request, res: express.Response): string[] => {
+    const user = currentUser(res);
+    if (user && !user.anonymous) return identitiesFor({ uid: user.uid, email: user.email, emailVerified: user.emailVerified });
+    const declared = req.get('X-Demo-User');
+    return demoIdentityAllowed && validSeeAgainId(declared) ? [declared] : [];
+  };
+  const actorId = (req: express.Request, res: express.Response): string | null => actorIdentities(req, res)[0] ?? null;
+
+  app.post('/api/see-again/:eventId', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const eventId = String(req.params.eventId);
+    const me = actorId(req, res);
+    if (!me) return res.status(401).json({ error: 'Sign-in required' });
+    if (!validSeeAgainId(eventId)) return res.status(400).json({ error: 'Invalid event' });
+    // Per person, so nobody can probe by sending many pick lists in a row.
+    if (seeAgainLimiter.hit(`sa:${me}`) !== null) return res.status(429).json({ error: 'Rate limit exceeded' });
+    const to = sanitizePicks(me, (req.body as { to?: unknown } | undefined)?.to);
+    if (!to) return res.status(400).json({ error: 'Invalid picks' });
+    res.json(submitPicks(seeAgainDb, eventId, me, to));
+  });
+
+  app.get('/api/see-again/matches', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const me = actorId(req, res);
+    if (!me) return res.status(401).json({ error: 'Sign-in required' });
+    if (limited(inviteReadLimiter, req, res)) return;
+    res.json({ matches: listMatches(seeAgainDb, me) });
+  });
+
+  // Φ29 — group calls: which STUN/TURN servers browsers use to reach each
+  // other. TURN credentials are short-lived (see server/calls.ts).
+  const iceLimiter = new RateLimiter(30, 60_000);
+  app.get('/api/calls/ice', requireUser, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (iceLimiter.hit(clientKey(req, res)) !== null) return res.status(429).json({ error: 'Rate limit exceeded' });
+    const user = currentUser(res);
+    res.json({ iceServers: iceServersFromEnv(process.env, user?.uid ?? 'guest') });
+  });
+
+  // Φ29 — seat holds the venue confirms through a link (no account, no partnership needed).
+  const holdsDb = openTicketHoldsDb();
+  const holdWriteLimiter = new RateLimiter(10, 60_000);
+  app.post('/api/ticket-holds', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (limited(holdWriteLimiter, req, res)) return;
+    const body = (req.body ?? {}) as { card?: unknown; hostKey?: unknown; groupId?: unknown };
+    const card = sanitizeHoldCard(body.card);
+    const hostKey = body.hostKey;
+    if (!card || !validKey(hostKey)) return res.status(400).json({ error: 'Invalid request' });
+    const groupId = typeof body.groupId === 'string' && GROUP_ID_PATTERN.test(body.groupId) ? body.groupId : undefined;
+    if (groupId) {
+      const identities = actorIdentities(req, res);
+      if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
+      if (!isRoomHost(groupId, identities)) return res.status(403).json({ error: 'Not the host' });
+      const members = chatMembersOf(groupId);
+      const hostId = getRoom(groupId)?.hostId;
+      if (!members.length || !hostId) return res.status(403).json({ error: 'Not the host' });
+      if (card.seats !== members.length) {
+        return res.status(409).json({ error: 'Roster mismatch', seats: members.length, members });
+      }
+      if (hasActiveGroupHold(holdsDb, groupId)) return res.status(409).json({ error: 'Hold already open' });
+      return res.status(201).json(createHold(holdsDb, { ...card, seats: members.length }, hostKey, new Date(), { groupId, members, hostId }));
+    }
+    res.status(201).json(createHold(holdsDb, card, hostKey));
+  });
+  const memberHold = (req: express.Request, res: express.Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const groupId = String(req.params.groupId);
+    const identities = actorIdentities(req, res);
+    if (!identities.length) return { error: 401 as const, body: { error: 'Sign-in required' } };
+    if (!GROUP_ID_PATTERN.test(groupId)) return { error: 404 as const, body: { error: 'Not found' } };
+    return { identities, groupId };
+  };
+  const liveOf = (groupId: string) => (userId: string) => isChatMember(groupId, userId);
+  app.get('/api/ticket-holds/group/:groupId', (req, res) => {
+    const parsed = memberHold(req, res);
+    if ('error' in parsed) return res.status(parsed.error).json(parsed.body);
+    if (limited(inviteReadLimiter, req, res)) return;
+    const result = readHoldForMember(holdsDb, parsed.groupId, parsed.identities, liveOf(parsed.groupId));
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not a member' });
+    res.json(result);
+  });
+  app.post('/api/ticket-holds/group/:groupId/pay', (req, res) => {
+    const parsed = memberHold(req, res);
+    if ('error' in parsed) return res.status(parsed.error).json(parsed.body);
+    if (limited(holdWriteLimiter, req, res)) return;
+    const holdId = (req.body as { holdId?: unknown } | undefined)?.holdId;
+    if (typeof holdId !== 'string' || !HOLD_ID_PATTERN.test(holdId)) return res.status(400).json({ error: 'Hold required' });
+    const result = markMemberPaid(holdsDb, parsed.groupId, parsed.identities, holdId, liveOf(parsed.groupId));
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not a member' });
+    if (result === 'not_confirmed') return res.status(409).json({ error: 'Not confirmed' });
+    if (result === 'mismatch') return res.status(409).json({ error: 'Hold mismatch' });
+    res.json(result);
+  });
+  app.post('/api/ticket-holds/group/:groupId/cancel', (req, res) => {
+    const parsed = memberHold(req, res);
+    if ('error' in parsed) return res.status(parsed.error).json(parsed.body);
+    if (limited(holdWriteLimiter, req, res)) return;
+    const holdId = (req.body as { holdId?: unknown } | undefined)?.holdId;
+    if (typeof holdId !== 'string' || !HOLD_ID_PATTERN.test(holdId)) return res.status(400).json({ error: 'Hold required' });
+    const result = cancelHoldForGroup(holdsDb, parsed.groupId, parsed.identities, holdId);
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not the host' });
+    if (result === 'mismatch') return res.status(409).json({ error: 'Hold mismatch' });
+    res.json({ ok: true });
+  });
+  app.post('/api/ticket-holds/:id/link', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const host = req.get('X-Host-Key');
+    const groupId = (req.body as { groupId?: unknown } | undefined)?.groupId;
+    const identities = actorIdentities(req, res);
+    if (!HOLD_ID_PATTERN.test(id) || !validKey(host)) return res.status(403).json({ error: 'Host key required' });
+    if (typeof groupId !== 'string' || !GROUP_ID_PATTERN.test(groupId)) return res.status(400).json({ error: 'Invalid group' });
+    if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
+    if (!isRoomHost(groupId, identities)) return res.status(403).json({ error: 'Not the host' });
+    if (limited(holdWriteLimiter, req, res)) return;
+    const members = chatMembersOf(groupId);
+    const hostId = getRoom(groupId)?.hostId;
+    if (!members.length || !hostId) return res.status(403).json({ error: 'Not the host' });
+    const result = linkHoldToGroup(holdsDb, id, host, groupId, members, hostId);
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not your hold' });
+    if (result === 'conflict') return res.status(409).json({ error: 'Already linked' });
+    res.json(result);
+  });
+  app.post('/api/ticket-holds/:id/pay', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const host = req.get('X-Host-Key');
+    const identities = actorIdentities(req, res);
+    if (!HOLD_ID_PATTERN.test(id) || !validKey(host)) return res.status(403).json({ error: 'Host key required' });
+    if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
+    if (limited(holdWriteLimiter, req, res)) return;
+    const result = markPaidByHostKey(holdsDb, id, host, identities[0]);
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not your hold' });
+    if (result === 'not_confirmed') return res.status(409).json({ error: 'Not confirmed' });
+    if (result === 'use_group') return res.status(409).json({ error: 'Use group payment' });
+    res.json(result);
+  });
+  const chatRoomLimiter = new RateLimiter(40, 60_000);
+  app.get('/api/chat-rooms/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const identities = actorIdentities(req, res);
+    if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
+    if (!CHAT_ID_PATTERN.test(id)) return res.status(400).json({ error: 'Invalid room' });
+    if (limited(inviteReadLimiter, req, res)) return;
+    const room = getRoom(id);
+    if (!room) return res.status(404).json({ error: 'Not found' });
+    if (!isChatMemberAny(id, identities)) return res.status(403).json({ error: 'Not a member' });
+    res.json({ id: room.id, kind: room.kind, hostId: room.hostId, members: [...room.members], seats: room.members.size });
+  });
+  app.put('/api/chat-rooms/:id', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const identities = actorIdentities(req, res);
+    if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
+    if (!CHAT_ID_PATTERN.test(id)) return res.status(400).json({ error: 'Invalid room' });
+    if (limited(chatRoomLimiter, req, res)) return;
+    const body = (req.body as { kind?: unknown; peerId?: unknown; memberIds?: unknown } | undefined) ?? {};
+    const kind = body.kind;
+    const token = bearerToken(req.get('Authorization'));
+    const projectId = AUTH.mode === 'firebase' ? AUTH.projectId : undefined;
+    if (kind === 'direct') {
+      const peerId = body.peerId;
+      if (typeof peerId !== 'string') return res.status(400).json({ error: 'Peer required' });
+      const result = await ensureDirectTrusted(id, identities, peerId, { token, projectId });
+      if (result === 'invalid') return res.status(400).json({ error: 'Invalid room' });
+      if (result === 'forbidden') return res.status(403).json({ error: 'Not a member' });
+      return res.json({ ok: true });
+    }
+    const extras = Array.isArray(body.memberIds)
+      ? body.memberIds.filter((uid): uid is string => typeof uid === 'string')
+      : [];
+    const result = await ensureGroupTrusted(id, identities[identities.length - 1], {
+      token,
+      projectId,
+      identities,
+      extras,
+    });
+    if (result === 'invalid') return res.status(400).json({ error: 'Invalid room' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not a member' });
+    res.status(result === 'created' ? 201 : 200).json({ ok: true });
+  });
+  app.post('/api/chat-rooms/:id/members', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const identities = actorIdentities(req, res);
+    const userId = (req.body as { userId?: unknown } | undefined)?.userId;
+    if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
+    if (!CHAT_ID_PATTERN.test(id) || typeof userId !== 'string') return res.status(400).json({ error: 'Invalid request' });
+    if (limited(chatRoomLimiter, req, res)) return;
+    const result = addRoomMember(id, userId, identities);
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden' || result === 'invalid') return res.status(403).json({ error: 'Not allowed' });
+    res.json({ ok: true });
+  });
+  app.delete('/api/chat-rooms/:id/members/:userId', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const userId = String(req.params.userId);
+    const identities = actorIdentities(req, res);
+    if (!identities.length) return res.status(401).json({ error: 'Sign-in required' });
+    if (!CHAT_ID_PATTERN.test(id)) return res.status(400).json({ error: 'Invalid room' });
+    if (limited(chatRoomLimiter, req, res)) return;
+    const result = removeRoomMember(id, userId, identities);
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not allowed' });
+    res.json({ ok: true });
+  });
+  app.get('/api/ticket-holds/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    if (!HOLD_ID_PATTERN.test(id)) return res.status(404).json({ error: 'Not found' });
+    if (limited(inviteReadLimiter, req, res)) return;
+    const venue = req.get('X-Venue-Key');
+    const host = req.get('X-Host-Key');
+    const result = readHold(holdsDb, id, { venue: validKey(venue) ? venue : undefined, host: validKey(host) ? host : undefined });
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Key required' });
+    res.json(result);
+  });
+  app.post('/api/ticket-holds/:id/decision', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const venue = req.get('X-Venue-Key');
+    const decision = (req.body as { decision?: unknown } | undefined)?.decision;
+    if (!HOLD_ID_PATTERN.test(id) || !validKey(venue)) return res.status(403).json({ error: 'Venue key required' });
+    if (decision !== 'confirmed' && decision !== 'declined') return res.status(400).json({ error: 'Invalid decision' });
+    if (limited(holdWriteLimiter, req, res)) return;
+    const result = decideHold(holdsDb, id, venue, decision, (req.body as { note?: unknown }).note);
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not this venue' });
+    if (result === 'already_decided') return res.status(409).json({ error: 'Already decided' });
+    res.json(result);
+  });
+  app.post('/api/ticket-holds/:id/cancel', (req, res) => {
+    const id = String(req.params.id);
+    const host = req.get('X-Host-Key');
+    if (!HOLD_ID_PATTERN.test(id) || !validKey(host)) return res.status(403).json({ error: 'Host key required' });
+    if (limited(holdWriteLimiter, req, res)) return;
+    const result = cancelHold(holdsDb, id, host);
+    if (result === 'not_found') return res.status(404).json({ error: 'Not found' });
+    if (result === 'forbidden') return res.status(403).json({ error: 'Not your hold' });
+    res.json({ ok: true });
+  });
+
+  // Φ29 — loyalty metrics: anonymous counters (src/lib/loyaltyCore.ts). Browsers
+  // that send Global Privacy Control or Do Not Track are not counted at all.
+  const metricsDb = openMetricsDb();
+  const metricsLimiter = new RateLimiter(20, 60_000);
+  app.post('/api/metrics/ping', (req, res) => {
+    if (process.env.METRICS_OFF === 'true' || req.get('Sec-GPC') === '1' || req.get('DNT') === '1') return res.sendStatus(204);
+    if (metricsLimiter.hit(ipKey(req)) !== null) return res.sendStatus(204);
+    const ping = sanitizePing(req.body);
+    if (!ping) return res.status(400).json({ error: 'Invalid ping' });
+    recordPing(metricsDb, ping);
+    res.status(200).json({ ok: true });
+  });
+  app.get('/api/metrics/report', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const user = currentUser(res);
+    const staff = user && (user.role === 'admin' || user.role === 'moderator');
+    if (!staff && !(AUTH.mode === 'off' && !IS_PRODUCTION)) return res.status(403).json({ error: 'Admins only' });
+    res.json(buildReport(metricsDb));
+  });
+
   // Φ27 — live organizer calendar (Luma, adapted): calendar apps poll this
   // feed; each event says whether a group is forming. Public data only.
   const icsLimiter = new RateLimiter(60, 60_000);
@@ -295,6 +637,32 @@ async function startServer() {
       console.error('organizer calendar', err);
       res.status(500).json({ error: 'Calendar unavailable' });
     }
+  });
+
+  // «Πριν πας» and the Home weather: forecasts through one shared cache.
+  const forecastLimiter = new RateLimiter(120, 60_000);
+  app.get('/api/forecast', async (req, res) => {
+    if (limited(forecastLimiter, req, res)) return;
+    const q = parseForecastQuery(req.query as Record<string, unknown>);
+    if (!q) return res.status(400).json({ error: 'Invalid query' });
+    const body = await cachedForecastBody(q.lat, q.lng);
+    if (!body) return res.status(502).json({ error: 'Forecast unavailable' });
+    res.setHeader('Cache-Control', 'public, max-age=600');
+    res.type('application/json').send(body);
+  });
+
+  // «Πριν πας»: driving time with traffic when a routing provider is configured.
+  // No logging: the rounded origin is the person's whereabouts.
+  const travelLimiter = new RateLimiter(60, 60_000);
+  app.get('/api/travel-time', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!routingConfigured()) return res.status(503).json({ error: 'No routing provider' });
+    if (limited(travelLimiter, req, res)) return;
+    const q = parseTravelQuery(req.query as Record<string, unknown>);
+    if (!q) return res.status(400).json({ error: 'Invalid query' });
+    const answer = await travelTime(q);
+    if (!answer) return res.status(502).json({ error: 'Route unavailable' });
+    res.json(answer);
   });
 
   app.get('/api/events', async (_req, res) => {
@@ -464,6 +832,29 @@ async function startServer() {
   // someone else by changing senderId per message (audit §4 High). Without
   // real sessions the handshake id is still self-declared; see docs.
   const chatLimiter = new RateLimiter(20, 10_000);
+  // Φ29 — calls: one registry per server; ICE candidates come in bursts.
+  const calls = new CallRegistry();
+  const pendingCallJoins = new PendingCallJoinGate();
+  const signalLimiter = new RateLimiter(300, 10_000);
+  onMemberRemoved((roomId, userId) => {
+    for (const alias of chatAliases(roomId)) {
+      void io.in(alias).fetchSockets().then((sockets) => {
+        for (const sock of sockets) {
+          const ids = (sock.data.identities as string[] | undefined) ?? [];
+          if (!ids.includes(userId)) continue;
+          const rooms = sock.data.joined as Set<string> | undefined;
+          rooms?.delete(alias);
+          rooms?.delete(roomId);
+          sock.leave(alias);
+          sock.leave(`call:${alias}`);
+          if (calls.leave(alias, sock.id)) {
+            io.to(`call:${alias}`).emit('call_peer_left', { conversationId: alias, peerId: sock.id });
+            io.to(alias).emit('call_state', calls.state(alias));
+          }
+        }
+      });
+    }
+  });
   // With Firebase configured the socket identity is the verified uid; a
   // self-declared userId is only honoured in demo mode (no project id).
   io.use(async (socket, next) => {
@@ -476,20 +867,91 @@ async function startServer() {
   io.on('connection', (socket) => {
     const verified = socket.data.user as AuthUser | null;
     const declared = (socket.handshake.auth as { userId?: unknown } | undefined)?.userId;
-    const userId = verified
-      ? verified.uid
+    const identities = verified
+      ? identitiesFor({ uid: verified.uid, email: verified.email, emailVerified: verified.emailVerified })
       : AUTH.mode === 'off' && typeof declared === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(declared)
-        ? declared
-        : undefined;
+        ? [declared]
+        : [];
+    const userId = identities[0];
     const joined = new Set<string>();
+    socket.data.identities = identities;
+    socket.data.joined = joined;
+    socket.data.userId = userId;
+    const handshakeToken = typeof (socket.handshake.auth as { token?: unknown } | undefined)?.token === 'string'
+      ? ((socket.handshake.auth as { token: string }).token)
+      : null;
+    const projectId = AUTH.mode === 'firebase' ? AUTH.projectId : undefined;
+    const admitChat = async (conversationId: unknown): Promise<string | null> => {
+      // Shape first (id, identity, join limit). Membership always rechecks the
+      // authoritative roster so Firestore revocations drop people who were local.
+      const shape = checkChatJoin(conversationId, userId, joined);
+      if (!shape.ok) return null;
+      const id = conversationId as string;
+      if (handshakeToken && projectId) {
+        return (await isChatMemberAsync(id, userId, { token: handshakeToken, projectId, identities })) ? id : null;
+      }
+      return isChatMemberAny(id, identities) ? id : null;
+    };
 
-    socket.on('join_room', (conversationId: unknown) => {
-      // Require a known identity; optional membership lookup can be wired when
-      // Firestore memberIds writers ship (see docs/SECURITY_HARDENING.md).
-      const check = checkChatJoin(conversationId, userId, joined);
-      if (!check.ok) return;
-      joined.add(conversationId as string);
-      socket.join(conversationId as string);
+    socket.on('join_room', async (conversationId: unknown) => {
+      const id = await admitChat(conversationId);
+      if (!id) return;
+      joined.add(id);
+      socket.join(id);
+      // A call already going on in this chat shows up at once.
+      const state = calls.state(id);
+      if (state.count > 0) socket.emit('call_state', state);
+    });
+
+    // ── Φ29 group calls: relay WebRTC signaling between people in the same chat.
+    const callState = (conversationId: string) => io.to(conversationId).emit('call_state', calls.state(conversationId));
+    socket.on('call_join', async (data: unknown) => {
+      const d = (data ?? {}) as { conversationId?: unknown; mode?: unknown };
+      const conversationId = typeof d.conversationId === 'string' ? d.conversationId : '';
+      const token = pendingCallJoins.begin(socket.id, conversationId);
+      const id = await admitChat(conversationId);
+      if (!pendingCallJoins.stillPending(socket.id, conversationId, token) || !socket.connected) return;
+      if (!userId || !id) return socket.emit('call_error', { conversationId, reason: 'not_member' });
+      // Signaling subscription is independent of the text transport.
+      joined.add(id);
+      socket.join(id);
+      const mode: CallMode = d.mode === 'audio' ? 'audio' : 'video';
+      const result = calls.join(id, { peerId: socket.id, userId, mode, joinedAt: Date.now() });
+      if (!result.ok) return socket.emit('call_error', { conversationId: id, reason: 'full' });
+      socket.join(`call:${id}`);
+      socket.emit('call_peers', { conversationId: id, peers: result.peers.map(({ peerId, userId: uid }) => ({ peerId, userId: uid })) });
+      socket.to(`call:${id}`).emit('call_peer_joined', { conversationId: id, peerId: socket.id, userId });
+      callState(id);
+    });
+    socket.on('call_signal', (data: unknown) => {
+      const d = (data ?? {}) as { conversationId?: unknown; to?: unknown; signal?: unknown };
+      const conversationId = typeof d.conversationId === 'string' ? d.conversationId : '';
+      const to = typeof d.to === 'string' ? d.to : '';
+      // Both ends must be in this call; the sender's identity is the server's, never the client's.
+      if (!userId || !isChatMemberAny(conversationId, identities)) return;
+      if (!calls.has(conversationId, socket.id) || !calls.has(conversationId, to)) return;
+      if (signalLimiter.hit(socket.id) !== null) return;
+      const signal = sanitizeCallSignal(d.signal);
+      if (!signal) return;
+      io.to(to).emit('call_signal', { conversationId, from: socket.id, userId, signal });
+    });
+    const leaveCall = (conversationId: string) => {
+      pendingCallJoins.cancel(socket.id, conversationId);
+      if (!calls.leave(conversationId, socket.id)) return;
+      socket.leave(`call:${conversationId}`);
+      io.to(`call:${conversationId}`).emit('call_peer_left', { conversationId, peerId: socket.id });
+      callState(conversationId);
+    };
+    socket.on('call_leave', (data: unknown) => {
+      const conversationId = (data as { conversationId?: unknown } | null)?.conversationId;
+      if (typeof conversationId === 'string') leaveCall(conversationId);
+    });
+    socket.on('disconnect', () => {
+      pendingCallJoins.cancelAll(socket.id);
+      for (const conversationId of calls.leaveAll(socket.id)) {
+        io.to(`call:${conversationId}`).emit('call_peer_left', { conversationId, peerId: socket.id });
+        callState(conversationId);
+      }
     });
 
     socket.on('send_message', (data: unknown) => {
@@ -499,8 +961,12 @@ async function startServer() {
         verified && data && typeof data === 'object' ? { ...(data as Record<string, unknown>), senderId: verified.uid } : data;
       const check = checkChatSend(payload, userId, joined);
       if (!check.ok) return;
-      if (chatLimiter.hit(socket.id) !== null) return;
       const d = data as { conversationId: string; body: string };
+      if (!isChatMemberAny(d.conversationId, identities)) {
+        joined.delete(d.conversationId);
+        return;
+      }
+      if (chatLimiter.hit(socket.id) !== null) return;
       const msg: RealtimeMessage = {
         id: `rt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         conversationId: d.conversationId,
@@ -513,8 +979,12 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    const disableHmr = process.env.DISABLE_HMR === 'true' || Boolean(process.env.APPLET_ID);
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ...(disableHmr ? { hmr: false, ws: false } : {}),
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

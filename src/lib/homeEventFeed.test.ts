@@ -44,6 +44,34 @@ describe('filterHomeEvents', () => {
     expect(result.map((e) => e.id).sort()).toEqual(['e30', 'e4']);
   });
 
+  it('keeps location-only hits so Past ones can count localized places', () => {
+    const pastTavros = base({
+      id: 'e_tavros_past',
+      title: 'Warehouse vinyl night',
+      description: 'Late set in an old plant.',
+      tags: ['vinyl'],
+      locationArea: 'Tavros, Athens',
+      date: '2025-11-01',
+      time: '21:00',
+    });
+    const gazi = base({ id: 'e_gazi', title: 'Gazi gig', locationArea: 'Gazi, Athens' });
+    const hits = filterHomeEvents({
+      events: [pastTavros, gazi],
+      ...filters,
+      searchQuery: 'Ταύρος',
+      language: 'el',
+    });
+    expect(hits.map((e) => e.id)).toEqual(['e_tavros_past']);
+    expect(
+      filterHomeEvents({
+        events: [pastTavros, gazi],
+        ...filters,
+        searchQuery: 'Tavros',
+        language: 'en',
+      }).map((e) => e.id),
+    ).toEqual(['e_tavros_past']);
+  });
+
   it('hides nights that cannot fit a Thursday evening window', () => {
     const thursdayNight = base({ id: 'fit', date: '2026-11-19', time: '21:00' });
     const fridayMorning = base({ id: 'noise', date: '2026-11-20', time: '10:00' });

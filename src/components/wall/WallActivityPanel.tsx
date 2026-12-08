@@ -43,6 +43,58 @@ function describe(a: WallActivity, actor: string, onMyWall: boolean, t: T): stri
   }
 }
 
+interface ActivityGroup {
+  key: string;
+  /** Newest first; the first one stands for the group. */
+  items: WallActivity[];
+}
+
+/**
+ * Comments and reactions on the same post become one line («Maria και Nikos
+ * σχολίασαν…»). Tags, wall posts and moderation stay one per line: they carry
+ * their own actions.
+ */
+function groupActivity(items: WallActivity[]): ActivityGroup[] {
+  const sorted = [...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const groups: ActivityGroup[] = [];
+  for (const a of sorted) {
+    if (a.kind === 'comment' || a.kind === 'reaction') {
+      const g = groups.find((x) => x.items[0].kind === a.kind && x.items[0].postId === a.postId);
+      if (g) {
+        g.items.push(a);
+        continue;
+      }
+    }
+    groups.push({ key: a.id, items: [a] });
+  }
+  return groups;
+}
+
+function joinNames(names: string[], t: T): string {
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return t(`${names[0]} και ${names[1]}`, `${names[0]} and ${names[1]}`);
+  const rest = names.length - 2;
+  return t(`${names[0]}, ${names[1]} και ${rest} ακόμη`, `${names[0]}, ${names[1]} and ${rest} more`);
+}
+
+function describeGroup(items: WallActivity[], names: string[], onMyWall: boolean, t: T): string {
+  const first = items[0];
+  const who = joinNames(names, t);
+  const quote = first.excerpt ? ` «${first.excerpt}»` : '';
+  if (first.kind === 'comment') {
+    return onMyWall
+      ? t(`${who} σχολίασαν στον τοίχο σου:${quote}`, `${who} commented on your wall:${quote}`)
+      : t(`${who} σχολίασαν τη δημοσίευσή σου:${quote}`, `${who} commented on your post:${quote}`);
+  }
+  const emojis = [...new Set(items.map((a) => (a.reaction ? REACTION_EMOJI[a.reaction] : '')).filter(Boolean))].join('');
+  return t(`${who} αντέδρασαν ${emojis} στη δημοσίευσή σου`, `${who} reacted ${emojis} to your post`);
+}
+
+function isOnMyWall(posts: { id: string; wallOwnerId: string; authorId: string }[], postId: string, meId: string): boolean {
+  const post = posts.find((p) => p.id === postId);
+  return Boolean(post && post.wallOwnerId === meId && post.authorId !== meId);
+}
+
 /**
  * «Δραστηριότητα τοίχου» — comments, tags, reactions. Lives on Notifications
  * so the wall stays a feed. Each line still opens the post; tags can be
@@ -59,12 +111,13 @@ export function WallActivityPanel({ limit = 5, title }: { limit?: number; title?
   const items = useMyWallActivity();
   const [showAll, setShowAll] = useState(false);
   const unread = items.filter((a) => !a.read).length;
+  const groups = groupActivity(items);
   if (!me || items.length === 0) return null;
-  const shown = showAll ? items : items.slice(0, limit);
+  const shown = showAll ? groups : groups.slice(0, limit);
 
-  const open = (a: WallActivity) => {
-    markActivityRead([a.id]);
-    navigate(`/wall?post=${encodeURIComponent(a.postId)}`);
+  const open = (group: WallActivity[]) => {
+    markActivityRead(group.map((x) => x.id));
+    navigate(`/wall?post=${encodeURIComponent(group[0].postId)}`);
   };
 
   return (
@@ -93,24 +146,44 @@ export function WallActivityPanel({ limit = 5, title }: { limit?: number; title?
         )}
       </div>
       <ul className="space-y-1">
-        {shown.map((a) => {
-          const actor = users.find((u) => u.id === a.actorId);
+        {shown.map(({ key, items: groupItems }) => {
+          const a = groupItems[0];
+          const actorIds = [...new Set(groupItems.map((x) => x.actorId))];
+          const actors = actorIds.map((id) => users.find((u) => u.id === id));
+          const actor = actors[0];
+          const groupUnread = groupItems.some((x) => !x.read);
+          const onMyWall = isOnMyWall(posts, a.postId, me.id);
+          const text =
+            actorIds.length > 1
+              ? describeGroup(groupItems, actors.map((u) => u?.name ?? t('Κάποιος', 'Someone')), onMyWall, t)
+              : describe(a, actor?.name ?? t('Κάποιος', 'Someone'), onMyWall, t);
           const post = posts.find((p) => p.id === a.postId);
           const Icon = KIND_ICON[a.kind];
           const tagPending = a.kind === 'tag' && post && (post.taggedIds ?? []).includes(me.id) && !tagShownOnProfile(post, me.id, privacyByUser);
           return (
-            <li key={a.id} className={cn('rounded-xl', !a.read && 'bg-accent-soft')}>
+            <li key={key} className={cn('rounded-xl', groupUnread && 'bg-accent-soft')}>
               <div className="flex items-start gap-3 px-2 py-2">
-                {actor ? <PersonAvatar user={actor} size="sm" /> : <span className="h-8 w-8" />}
-                <div className="min-w-0 flex-1">
-                  <button type="button" onClick={() => open(a)} className="block w-full text-left">
-                    <span className="flex items-start gap-1.5 text-sm font-medium text-ink">
-                      <Icon className={cn('mt-0.5 h-3.5 w-3.5 shrink-0', a.read ? 'text-ink-muted' : 'text-ink')} aria-hidden />
-                      <span className="line-clamp-2">{describe(a, actor?.name ?? t('Κάποιος', 'Someone'), post?.wallOwnerId === me.id && post.authorId !== me.id, t)}</span>
+                {actors.length > 1 ? (
+                  <span className="relative shrink-0" aria-hidden>
+                    {actor ? <PersonAvatar user={actor} size="sm" /> : <span className="block h-8 w-8" />}
+                    <span className="absolute -bottom-1 -right-1.5 rounded-full border border-border bg-surface-raised px-1 text-2xs font-bold leading-4 text-ink">
+                      +{actors.length - 1}
                     </span>
-                    <span className={cn('mt-0.5 block text-xs font-medium', a.read ? 'text-ink-muted' : 'text-ink')}>
+                  </span>
+                ) : actor ? (
+                  <PersonAvatar user={actor} size="sm" />
+                ) : (
+                  <span className="h-8 w-8" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <button type="button" onClick={() => open(groupItems)} className="block w-full text-left">
+                    <span className="flex items-start gap-1.5 text-sm font-medium text-ink">
+                      <Icon className={cn('mt-0.5 h-3.5 w-3.5 shrink-0', groupUnread ? 'text-ink' : 'text-ink-muted')} aria-hidden />
+                      <span className="line-clamp-2">{text}</span>
+                    </span>
+                    <span className={cn('mt-0.5 block text-xs font-medium', groupUnread ? 'text-ink' : 'text-ink-muted')}>
                       {relativeTime(a.createdAt, language)}
-                      {!a.read && <span className="sr-only">{t(' · νέα', ' · new')}</span>}
+                      {groupUnread && <span className="sr-only">{t(' · νέα', ' · new')}</span>}
                     </span>
                   </button>
                   {tagPending && (
@@ -143,14 +216,14 @@ export function WallActivityPanel({ limit = 5, title }: { limit?: number; title?
           );
         })}
       </ul>
-      {items.length > limit && (
+      {groups.length > limit && (
         <button
           type="button"
           onClick={() => setShowAll((v) => !v)}
           aria-expanded={showAll}
           className="mt-1 min-h-9 w-full rounded-xl text-xs font-bold text-ink-muted hover:bg-surface hover:text-ink"
         >
-          {showAll ? t('Λιγότερα', 'Show less') : t(`Όλη η δραστηριότητα (${items.length})`, `All activity (${items.length})`)}
+          {showAll ? t('Λιγότερα', 'Show less') : t(`Όλη η δραστηριότητα (${groups.length})`, `All activity (${groups.length})`)}
         </button>
       )}
     </section>

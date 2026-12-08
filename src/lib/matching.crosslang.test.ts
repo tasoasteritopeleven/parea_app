@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeMatchScore } from './matching';
+import { computeMatchScore, sharedInterestsWith } from './matching';
 import type { Event, User } from '../types';
 
 /**
@@ -45,5 +45,20 @@ describe('computeMatchScore across languages', () => {
     const english = computeMatchScore(makeUser(['Theatre']), event);
     expect(greek).toBe(english);
     expect(greek).toBeGreaterThan(computeMatchScore(makeUser(['Hiking']), event));
+  });
+});
+
+describe('honest match', () => {
+  it('is 0 with nothing in common, whatever the user’s verification level', () => {
+    const high = { ...makeUser(['Hiking']), trustTier: '3_high_trust' } as User;
+    expect(computeMatchScore(high, event)).toBe(0);
+    expect(sharedInterestsWith(high, event)).toEqual([]);
+  });
+
+  it('names what is shared and counts only that', () => {
+    const user = makeUser(['Θέατρο', 'Culture']);
+    expect(sharedInterestsWith(user, event)).toEqual(['Theatre', 'Culture']);
+    expect(computeMatchScore(user, event)).toBe(100);
+    expect(computeMatchScore(makeUser(['Theatre']), event)).toBe(50);
   });
 });

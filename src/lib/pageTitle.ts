@@ -19,6 +19,7 @@ export function pageTitleForPath(pathname: string): { el: string; en: string } {
   if (pathname.startsWith('/collections/')) return { el: 'Συλλογή', en: 'Collection' };
   if (pathname.startsWith('/tags/')) return { el: 'Ετικέτες', en: 'Tags' };
   if (pathname.startsWith('/i/')) return { el: 'Πρόσκληση', en: 'Invitation' };
+  if (pathname.startsWith('/venue/')) return { el: 'Κράτηση θέσεων', en: 'Seat hold' };
   if (pathname.startsWith('/embed/')) return { el: 'Ημερολόγιο διοργανωτή', en: 'Organizer calendar' };
   if (pathname === '/calendar') return { el: 'Ημερολόγιο', en: 'Calendar' };
   if (pathname === '/login') return { el: 'Σύνδεση', en: 'Sign in' };

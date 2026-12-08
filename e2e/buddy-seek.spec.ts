@@ -6,6 +6,8 @@ test.describe('Find Nakamas', () => {
   test('keeps every action while staying one language and not repeating mini outings', async ({
     page,
   }) => {
+    // Demo company requests sit on fixed dates; read the page before they pass.
+    await page.clock.setFixedTime(new Date('2026-11-20T10:00:00+02:00'));
     await page.setViewportSize({ width: 390, height: 844 });
     await enterDemoGuest(page);
     await page.goto('/buddy-seek');
@@ -67,13 +69,15 @@ test.describe('Find Nakamas', () => {
   });
 
   test('Discover rail matches the quiet Find Nakamas cards', async ({ page }) => {
+    // Demo company requests sit on fixed dates; read the page before they pass.
+    await page.clock.setFixedTime(new Date('2026-11-20T10:00:00+02:00'));
     await page.setViewportSize({ width: 1440, height: 900 });
     await enterDemoGuest(page);
     const rail = page.getByRole('complementary', { name: /Βρες Nakamas|Find Nakamas/ });
     await expect(rail).toBeVisible({ timeout: 15_000 });
     await expect(rail.getByRole('heading', { name: /Βρες Nakamas|Find Nakamas/ })).toBeVisible();
     await expect(rail.getByRole('button', { name: /Άνοιγμα Βρες Nakamas|Open Find Nakamas/ })).toBeVisible();
-    await expect(rail.getByRole('button', { name: /Κλείσιμο sidebar|Close sidebar/ })).toBeVisible();
+    await expect(rail.getByRole('button', { name: /Κλείσιμο πλαϊνής στήλης|Close sidebar/ })).toBeVisible();
     await expect(rail.getByText('Koukaki, Athens')).toHaveCount(0);
     await expect(rail.getByText('Καφές στο Κουκάκι')).toHaveCount(0);
     await expect(rail.getByRole('button', { name: /Αίτημα συμμετοχής|Ask to join/ }).first()).toBeVisible();
@@ -133,6 +137,8 @@ test.describe('Find Nakamas', () => {
   });
 
   test('mobile sheet is nearby outings, not My Plans or the event feed', async ({ page }) => {
+    // Demo company requests sit on fixed dates; read the page before they pass.
+    await page.clock.setFixedTime(new Date('2026-11-20T10:00:00+02:00'));
     await page.setViewportSize({ width: 390, height: 844 });
     await enterDemoGuest(page);
     await page.getByRole('button', { name: /Βρες παρέα τώρα — μικρές έξοδοι δίπλα σου|Find company now — small outings next to you/ }).click();
@@ -142,7 +148,7 @@ test.describe('Find Nakamas', () => {
     await expect(sheet.getByRole('button', { name: /Τα σχέδιά μου|My plans/ })).toBeVisible();
     await expect(sheet.getByRole('button', { name: /Βρες παρέα για εκδήλωση|Find company for an event/ })).toBeVisible();
     await expect(sheet.getByRole('heading', { name: /Μικρές έξοδοι δίπλα σου|Small outings near you/ })).toBeVisible();
-    await expect(sheet.locator('[data-card-image-picker]')).toBeVisible();
+    await expect(sheet.locator('[data-card-image-picker]')).toHaveCount(0);
     await expect(sheet.getByText('Athens Street Food Festival 2026')).toHaveCount(0);
     await revealNearbyMiniOutings(sheet);
     await expect(sheet.locator('[data-image-depth]').first()).toHaveAttribute('data-image-depth', 'full');

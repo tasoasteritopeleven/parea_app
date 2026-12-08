@@ -1,24 +1,41 @@
 import type { Event, Group, User } from '../types';
 import { sameInterest } from './interests';
 
-export function computeMatchScore(user: User, event: Event): number {
-  const tags = event.tags ?? [];
+/**
+ * What this event shares with the user's interests: its tags that are among them,
+ * and its category when that is one of them. Nothing else counts, so an empty
+ * list means no real match.
+ */
+export function sharedInterestsWith(user: User, event: Event): string[] {
   const interests = user.interests ?? [];
-  if (tags.length === 0) return 55;
+  const shared: string[] = [];
+  for (const tag of event.tags ?? []) {
+    if (interests.some((i) => sameInterest(i, tag)) && !shared.some((s) => sameInterest(s, tag))) shared.push(tag);
+  }
+  const category = event.category;
+  if (
+    category &&
+    interests.some((i) => sameInterest(i, category)) &&
+    !shared.some((s) => sameInterest(s, category))
+  ) {
+    shared.push(category);
+  }
+  return shared;
+}
 
-  const overlap = tags.filter((t) =>
-    interests.some((i) => sameInterest(i, t)),
-  ).length;
-  const tagScore = Math.round((overlap / tags.length) * 55);
-  const categoryBonus = interests.some(
-    (i) => sameInterest(i, event.category) || event.category.toLowerCase().includes(i.toLowerCase()),
-  )
-    ? 15
-    : 0;
-  const tierBonus =
-    user.trustTier === '3_high_trust' ? 10 : user.trustTier === '2_confirmed' ? 5 : 0;
-
-  return Math.min(99, Math.max(20, 30 + tagScore + categoryBonus + tierBonus));
+/**
+ * Share of the event's tags and category that are among the user's interests,
+ * 0 to 100. No base score and no bonus for the user's own verification level:
+ * 0 means nothing in common.
+ */
+export function computeMatchScore(user: User, event: Event): number {
+  const shared = sharedInterestsWith(user, event).length;
+  if (shared === 0) return 0;
+  const aspects: string[] = [];
+  for (const value of [...(event.tags ?? []), event.category].filter(Boolean)) {
+    if (!aspects.some((a) => sameInterest(a, value))) aspects.push(value);
+  }
+  return Math.min(100, Math.round((shared / Math.max(aspects.length, 1)) * 100));
 }
 
 export function getMatchingPreview(

@@ -23,6 +23,8 @@ import { CATEGORY_CATALOG } from '../lib/categoriesCatalog';
 import { matchRoute } from './routes';
 import { hasAny, normalize } from './text';
 import { isWhereIsQuestion } from './whereIs';
+import { SMART_LINK_ASPECTS, stripSmartRefMarkup } from '../lib/smartLinks';
+import type { ChatSmartRef, ChatSmartRefKind } from '../types/chat';
 
 export interface LocalEngineContext {
   /** Language for generated content (e.g. draft titles). */
@@ -31,6 +33,8 @@ export interface LocalEngineContext {
   areas: string[];
   userNames: string[];
   lastEventIds: string[];
+  currentEventId?: string;
+  attachedRefs?: ChatSmartRef[];
   now?: Date;
 }
 
@@ -81,11 +85,71 @@ function reply(el: string, en: string): EnginePlan {
   return { reply: { el, en }, calls: [] };
 }
 
+function matchSlashWidgetKind(rawText: string): ChatSmartRefKind | null {
+  const m = /(?:^|\s)\/([^\s/]{2,24})/.exec(rawText);
+  if (!m) return null;
+  const q = normalize(m[1]);
+  for (const aspect of SMART_LINK_ASPECTS) {
+    if (
+      normalize(aspect.shortEl) === q ||
+      normalize(aspect.shortEn) === q ||
+      aspect.slashAliases.some((a) => normalize(a).startsWith(q) || normalize(a).includes(q))
+    ) {
+      return aspect.kind;
+    }
+  }
+  return null;
+}
+
+const NATURAL_WIDGET_RULES: Array<{ kind: ChatSmartRefKind; stems: string[] }> = [
+  { kind: 'plan_b', stems: ['πλανο β', 'αν βρεξει', 'plan b', 'backup plan'] },
+  { kind: 'compare', stems: ['συγκρινε', 'συγκριση', 'compare ', ' versus ', ' vs '] },
+  { kind: 'day_combo', stems: ['πλανο ημερας', 'συνδυασμ', 'day combo', 'combine events'] },
+  { kind: 'conditions_traffic', stems: ['κινηση στουσ δρομουσ', 'κινηση στο δρομο', 'μποτιλιαρ', 'ωρα αιχμησ', ' traffic', 'rush hour'] },
+  { kind: 'conditions_route', stems: ['διαδρομη', 'ποτε να φυγω', 'χαρτησ', ' route', 'directions', 'leave by'] },
+  { kind: 'conditions_transport', stems: ['παρκινγκ', 'carpool', 'μετρο η αυτοκινητο', 'μεσο μετακινησησ', 'parking', 'transit'] },
+  { kind: 'conditions_cost', stems: ['συνολικο κοστοσ', 'κοστοσ εξοδου', 'ποσο θα κοστισει', 'πραγματικο κοστοσ', 'total cost', 'outing cost'] },
+  { kind: 'conditions_checklist', stems: ['λιστα προετοιμασιασ', 'τι να παρω', 'εξοπλισμ', 'checklist', 'what to pack', 'gear'] },
+  { kind: 'conditions_vibe', stems: ['κοινωνικη ενεργεια', 'vibe', 'σολο φιλικ', 'πολυ κοσμο', 'solo friendly', 'crowd energy'] },
+  { kind: 'conditions_attendance', stems: ['ζωντανη συμμετοχη', 'ποσοι πανε', 'ελευθερεσ θεσεισ', 'ποσεσ θεσεισ', 'attendance', 'how many going', 'seats left'] },
+  { kind: 'conditions_dates', stems: ['εναλλακτικεσ ημερομηνιεσ', 'αλλη ημερομηνια', 'alternative dates', 'reschedule'] },
+  { kind: 'conditions_weather', stems: ['καιροσ', 'τι καιρο', 'θα βρεξει', 'βροχη', 'θερμοκρασια', 'weather', 'forecast'] },
+  { kind: 'conditions_card', stems: ['πριν πασ', 'ετοιμοτητα', 'readiness', 'before you go'] },
+];
+
+function buildWidgetCall(
+  kind: ChatSmartRefKind,
+  ctx: LocalEngineContext,
+  p: string,
+  preferredRef?: ChatSmartRef,
+): PlannedCall {
+  const openWidget = hasAny(p, NAV_VERBS);
+  const args: Record<string, unknown> = { kind };
+  if (preferredRef?.eventId) args.event = preferredRef.eventId;
+  else if (ctx.currentEventId) args.event = ctx.currentEventId;
+  if (preferredRef?.eventIds?.length) args.eventIds = preferredRef.eventIds;
+  if (preferredRef?.routePath) args.route = preferredRef.routePath;
+  if (openWidget) args.openWidget = true;
+  return call('inspect_widget_ref', args);
+}
+
 export function planLocal(input: string, ctx: LocalEngineContext): EnginePlan {
   const raw = input.trim();
-  const n = normalize(raw);
+  const cleanRaw = stripSmartRefMarkup(raw).trim();
+  const n = normalize(cleanRaw);
   const p = ` ${n} `;
-  if (!n) return { calls: [call('capabilities')] };
+  const primaryRef = ctx.attachedRefs?.[0];
+  if (!n && !primaryRef) return { calls: [call('capabilities')] };
+  if (!n && primaryRef) {
+    return { calls: [buildWidgetCall(primaryRef.kind, ctx, p, primaryRef)] };
+  }
+
+  /* 0 ─ explicit /widget slash commands */
+  const slashKind = matchSlashWidgetKind(cleanRaw);
+  if (slashKind) {
+    const matchedRef = ctx.attachedRefs?.find((r) => r.kind === slashKind) ?? primaryRef;
+    return { calls: [buildWidgetCall(slashKind, ctx, p, matchedRef)] };
+  }
 
   /* 1 ─ greetings & capabilities */
   if (/^(γεια|γεια σου|γεια σασ|καλημερα|καλησπερα|hi|hello|hey|yo)[!. ]*$/.test(n)) {
@@ -468,6 +532,17 @@ export function planLocal(input: string, ctx: LocalEngineContext): EnginePlan {
   const topic = findTopic(n);
   if (topic && (isQuestion(n) || hasAny(p, ['εξηγησ', 'explain', 'τι ειναι', 'what is']))) {
     return { calls: [call('explain', { topic: topic.id })] };
+  }
+
+  /* 19b ─ Before You Go / Compare / Combo / Plan B live widget inspection */
+  for (const rule of NATURAL_WIDGET_RULES) {
+    if (hasAny(p, rule.stems)) {
+      const matchedRef = ctx.attachedRefs?.find((r) => r.kind === rule.kind) ?? primaryRef;
+      return { calls: [buildWidgetCall(rule.kind, ctx, p, matchedRef)] };
+    }
+  }
+  if (primaryRef && ctx.attachedRefs && ctx.attachedRefs.length > 0 && !hasAny(p, SEARCH_VERBS)) {
+    return { calls: ctx.attachedRefs.slice(0, 3).map((r) => buildWidgetCall(r.kind, ctx, p, r)) };
   }
 
   /* 20 ─ find company */

@@ -9,14 +9,20 @@ import {
 } from 'lucide-react';
 import { useStore } from '../../store';
 import { useLanguage } from '../../lib/i18n';
+import { countNoun } from '../../lib/plural';
 import { usePageContrast } from '../../hooks/usePageContrast';
 import { useChatStore } from '../../store/chatStore';
+import { useUIStore } from '../../store/uiStore';
 import { useFittedOpenConversation } from '../../hooks/useFittedOpenConversation';
 import { EmptyState } from '../common/EmptyState';
 import { cn } from '../../lib/utils';
 import { INBOX_TYPO } from '../../lib/typographyTokens';
-import type { Conversation } from '../../types/chat';
+import type { Conversation, ConversationType } from '../../types/chat';
 import { isEventPast } from '../../lib/eventDisplay';
+import { PhotoOrInitials } from '../common/PhotoOrInitials';
+import { CONVERSATION_TYPE_ICON } from '../chat/conversationTypeIcon';
+import { useInboxConversations } from '../../hooks/useInboxConversations';
+import { canOpenConversation } from '../../lib/chatPermissions';
 
 type InboxTab = 'messages' | 'notifications';
 
@@ -31,6 +37,9 @@ type InboxRow = {
   isPast: boolean;
   groupId?: string;
   conversationId: string;
+  canOpen: boolean;
+  lockReason?: { el: string; en: string };
+  type?: ConversationType;
 };
 
 export default function InboxPageContent() {
@@ -40,29 +49,29 @@ export default function InboxPageContent() {
   const groups = useStore((s) => s.groups);
   const events = useStore((s) => s.events);
   const currentUser = useStore((s) => s.currentUser);
+  const companyJoinRequests = useStore((s) => s.companyJoinRequests);
+  const blockedUserIds = useStore((s) => s.blockedUserIds);
   const rawNotifications = useStore((s) => s.notifications);
   const notifications = rawNotifications.filter((n) => !n.forUserId || n.forUserId === currentUser?.id);
   const conversations = useChatStore((s) => s.conversations);
+  const inboxConversations = useInboxConversations();
   const openConversation = useFittedOpenConversation();
   const setInboxOpen = useChatStore((s) => s.setInboxOpen);
   const ensureEventGroupConversation = useChatStore((s) => s.ensureEventGroupConversation);
+  const minimalMode = useUIStore((s) => s.minimalMode);
   const isDesktop = useMediaQuery('(min-width: 768px)');
 
   const [activeTab, setActiveTab] = useState<InboxTab>('messages');
   const [search, setSearch] = useState('');
   const [chatFilter, setChatFilter] = useState<'active' | 'past'>('active');
+  const [chatLimit, setChatLimit] = useState(12);
 
   /** Page density of the same chatStore truth the popup inbox uses. */
   const inboxRows = useMemo((): InboxRow[] => {
     if (!currentUser) return [];
     const now = new Date();
 
-    const fromConversations: InboxRow[] = conversations
-      .filter(
-        (c) =>
-          c.status !== 'archived' &&
-          (c.participantUserIds.includes(currentUser.id) || c.type === 'support'),
-      )
+    return inboxConversations
       .map((c: Conversation) => {
         const group = c.groupId ? groups.find((g) => g.id === c.groupId) : undefined;
         const event = c.eventId
@@ -72,48 +81,26 @@ export default function InboxPageContent() {
             : undefined;
         // Date and time: tonight's chat is not «past» from midnight on.
         const isPast = c.status === 'expired' || (event?.date ? isEventPast(event, now) : false);
+        const perm = canOpenConversation(currentUser, c, { groups, companyJoinRequests, blockedUserIds });
 
         return {
           key: c.id,
           title: c.title || event?.title || t('Συνομιλία', 'Conversation'),
           imageUrl: event?.imageUrl,
-          previewEl: c.lastMessagePreview.el,
-          previewEn: c.lastMessagePreview.en,
-          unread: c.unreadCount,
+          previewEl: perm.canRead ? c.lastMessagePreview.el : '',
+          previewEn: perm.canRead ? c.lastMessagePreview.en : '',
+          unread: perm.canRead ? c.unreadCount : 0,
           members: group?.members.length ?? c.participantUserIds.length,
           isPast,
           groupId: c.groupId,
           conversationId: c.id,
+          canOpen: perm.canRead,
+          lockReason: perm.reasonIfLocked,
+          type: c.type,
         };
       });
 
-    // Legacy groups without a chatStore conversation yet (pre-bridge memberships).
-    const coveredGroupIds = new Set(
-      fromConversations.map((r) => r.groupId).filter(Boolean) as string[],
-    );
-    const legacyGroups: InboxRow[] = groups
-      .filter((g) => g.members.includes(currentUser.id) && !coveredGroupIds.has(g.id))
-      .map((g) => {
-        const event = events.find((e) => e.id === g.eventId);
-        const isPast = event?.date ? isEventPast(event, now) : false;
-        return {
-          key: `group_${g.id}`,
-          title: event?.title ?? t('Nakamas Εκδήλωσης', 'Event Nakamas'),
-          imageUrl: event?.imageUrl,
-          previewEl: 'Πάτα για συνομιλία',
-          previewEn: 'Tap to open chat',
-          unread: 0,
-          members: g.members.length,
-          isPast,
-          groupId: g.id,
-          conversationId: `conv_${g.id}`,
-        };
-      });
-
-    return [...fromConversations, ...legacyGroups].sort(
-      (a, b) => Number(b.unread > 0) - Number(a.unread > 0),
-    );
-  }, [conversations, groups, events, currentUser, t]);
+  }, [inboxConversations, groups, events, currentUser, companyJoinRequests, blockedUserIds, t]);
 
   const filteredChats = useMemo(() => {
     return inboxRows.filter((c) => {
@@ -124,6 +111,7 @@ export default function InboxPageContent() {
   }, [inboxRows, chatFilter, search]);
 
   const openRow = (row: InboxRow) => {
+    if (!row.canOpen) return;
     const conversation = conversations.find((c) => c.id === row.conversationId);
     const isLegacyGroup = Boolean(row.groupId) && !conversation;
     const isEventGroupThread = conversation?.type === 'event_group' || isLegacyGroup;
@@ -146,6 +134,7 @@ export default function InboxPageContent() {
           participantUserIds: group.members,
           meetingPoint: group.meetingPoint,
           openWindow: true,
+          selfUserId: currentUser?.id,
         });
         setInboxOpen(false);
         return;
@@ -163,21 +152,32 @@ export default function InboxPageContent() {
   );
 
   return (
-    <div className="w-full max-w-full min-w-0 flex flex-col relative animate-in fade-in duration-500">
-      <div className="shrink-0 mb-4">
+    <div
+      className={cn(
+        minimalMode ? 'mx-auto w-full max-w-2xl pb-24 md:pb-10' : 'w-full max-w-full',
+        'min-w-0 flex flex-col relative animate-in fade-in duration-500',
+      )}
+    >
+      <div className={cn('shrink-0', minimalMode ? 'mb-6' : 'mb-4')}>
         <h1 className={cn(INBOX_TYPO.pageTitle, p.head)}>
           {t('Συνομιλίες', 'Chats')}
         </h1>
-        <p className={cn(INBOX_TYPO.pageSub, 'mt-1', p.sub)}>
-          {t('Συνομιλίες ομάδων & ειδοποιήσεις', 'Group conversations & notifications')}
-        </p>
+        {!minimalMode && (
+          <p className={cn(INBOX_TYPO.pageSub, 'mt-1', p.sub)}>
+            {t('Συνομιλίες ομάδων & ειδοποιήσεις', 'Group conversations & notifications')}
+          </p>
+        )}
 
         <div
           role="tablist"
           aria-label={t('Μηνύματα και ειδοποιήσεις', 'Messages and notifications')}
           className={cn(
             'mt-4 flex h-9 rounded-xl border p-0.5 shadow-soft',
-            p.isDark ? 'bg-[hsl(220_16%_16%)] border-[hsl(220_13%_22%)]' : 'bg-gray-50 border-gray-100',
+            minimalMode
+              ? 'bg-surface-raised border-[var(--minimal-rim)]'
+              : p.isDark
+                ? 'bg-[hsl(220_16%_16%)] border-[hsl(220_13%_22%)]'
+                : 'bg-gray-50 border-gray-100',
           )}
         >
           <button
@@ -189,10 +189,14 @@ export default function InboxPageContent() {
               'flex-1 rounded-lg transition-all flex items-center justify-center gap-1.5 min-h-8',
               INBOX_TYPO.tab,
               activeTab === 'messages'
-                ? p.isDark
-                  ? 'bg-[hsl(220_16%_22%)] text-white shadow-soft'
-                  : 'bg-white text-gray-900 shadow-soft'
-                : p.muted,
+                ? minimalMode
+                  ? 'bg-accent/15 text-ink font-semibold'
+                  : p.isDark
+                    ? 'bg-[hsl(220_16%_22%)] text-white shadow-soft'
+                    : 'bg-white text-gray-900 shadow-soft'
+                : minimalMode
+                  ? 'text-ink-muted hover:text-ink'
+                  : p.muted,
             )}
           >
             <MessageSquare className="w-3.5 h-3.5" aria-hidden /> {t('Συνομιλίες', 'Chats')}
@@ -206,15 +210,25 @@ export default function InboxPageContent() {
               'flex-1 rounded-lg transition-all flex items-center justify-center gap-1.5 min-h-8',
               INBOX_TYPO.tab,
               activeTab === 'notifications'
-                ? p.isDark
-                  ? 'bg-[hsl(220_16%_22%)] text-white shadow-soft'
-                  : 'bg-white text-gray-900 shadow-soft'
-                : p.muted,
+                ? minimalMode
+                  ? 'bg-accent/15 text-ink font-semibold'
+                  : p.isDark
+                    ? 'bg-[hsl(220_16%_22%)] text-white shadow-soft'
+                    : 'bg-white text-gray-900 shadow-soft'
+                : minimalMode
+                  ? 'text-ink-muted hover:text-ink'
+                  : p.muted,
             )}
           >
             <Bell className="w-3.5 h-3.5" aria-hidden /> {t('Ειδοποιήσεις', 'Notifications')}
             {unreadNotifications > 0 && (
-              <span className={cn('bg-cyan-600 text-white px-1.5 py-0.5 rounded-full min-w-[16px]', INBOX_TYPO.badge)}>
+              <span
+                className={cn(
+                  'px-1.5 py-0.5 rounded-full min-w-[16px] tabular-nums',
+                  minimalMode ? 'minimal-attention-badge' : 'bg-cyan-600 text-white',
+                  INBOX_TYPO.badge,
+                )}
+              >
                 {unreadNotifications}
               </span>
             )}
@@ -224,36 +238,46 @@ export default function InboxPageContent() {
 
       {activeTab === 'messages' && (
         <>
-          <div className="relative mb-4">
+          <div className={cn('relative', minimalMode ? 'mb-5' : 'mb-4')}>
             <Search className={cn('absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4', p.muted)} />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('Αναζήτηση συνομιλιών...', 'Search conversations...')}
+              placeholder={t('Αναζήτηση συνομιών...', 'Search conversations...')}
               className={cn(
-                'search-control w-full h-9 pl-9 pr-3 rounded-xl border focus:outline-none focus:ring-2 focus:ring-cyan-500 shadow-soft transition-all',
+                'search-control w-full pl-9 pr-3 border focus:outline-none focus:ring-2 transition-all',
+                minimalMode
+                  ? 'h-10 rounded-2xl border-border bg-surface-raised text-ink focus:border-accent focus:ring-accent/20'
+                  : 'h-9 rounded-xl shadow-soft focus:ring-cyan-500',
                 INBOX_TYPO.search,
-                p.inputBg,
-                p.borderB,
+                !minimalMode && p.inputBg,
+                !minimalMode && p.borderB,
               )}
             />
           </div>
 
-          <div className="flex gap-2 mb-4">
+          <div className={cn('flex gap-2', minimalMode ? 'mb-5' : 'mb-4')}>
             {(['active', 'past'] as const).map((key) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setChatFilter(key)}
                 className={cn(
-                  'px-4 py-1.5 rounded-full transition-all shadow-soft',
+                  'px-4 py-1.5 rounded-full transition-colors',
                   INBOX_TYPO.filter,
-                  chatFilter === key
-                    ? 'bg-cyan-600 text-white'
-                    : p.isDark
-                      ? 'bg-gray-800 text-gray-300 border border-gray-700'
-                      : 'bg-white text-gray-600 border border-gray-100',
+                  minimalMode
+                    ? chatFilter === key
+                      ? 'bg-ink text-surface font-bold'
+                      : 'bg-ink/[0.045] text-ink-muted hover:text-ink hover:bg-ink/[0.08]'
+                    : cn(
+                        'shadow-soft',
+                        chatFilter === key
+                          ? 'bg-cyan-600 text-white'
+                          : p.isDark
+                            ? 'bg-gray-800 text-gray-300 border border-gray-700'
+                            : 'bg-white text-gray-600 border border-gray-100',
+                      ),
                 )}
               >
                 {key === 'active' ? t('Ενεργές', 'Active') : t('Παλαιότερες', 'Past')}
@@ -261,7 +285,14 @@ export default function InboxPageContent() {
             ))}
           </div>
 
-          <div className={cn('rounded-2xl border shadow-soft overflow-hidden', p.cardSurface, p.borderB)}>
+          <div
+            className={cn(
+              'overflow-hidden',
+              minimalMode
+                ? 'minimal-group-card'
+                : cn('rounded-2xl border shadow-soft', p.cardSurface, p.borderB),
+            )}
+          >
             {filteredChats.length === 0 ? (
               <EmptyState
                 character="crew"
@@ -296,63 +327,111 @@ export default function InboxPageContent() {
                 }
               />
             ) : (
-              <div className={cn('divide-y', p.isDark ? 'divide-white/5' : 'divide-gray-100')}>
-                {filteredChats.map((chat) => (
-                  <button
-                    key={chat.key}
-                    type="button"
-                    onClick={() => openRow(chat)}
-                    className={cn(
-                      'w-full flex items-center gap-3 p-4 text-left transition-colors',
-                      p.isDark ? 'hover:bg-white/5' : 'hover:bg-gray-50',
-                    )}
-                  >
-                    <div className="relative shrink-0">
-                      {chat.imageUrl ? (
-                        <img
-                          src={chat.imageUrl}
-                          alt=""
-                          className="w-12 h-12 rounded-full object-cover border-2 border-white/20"
-                        />
-                      ) : (
+              <div
+                className={cn(
+                  minimalMode
+                    ? 'minimal-inset-list'
+                    : cn('divide-y', p.isDark ? 'divide-white/5' : 'divide-gray-100'),
+                )}
+              >
+                {filteredChats.slice(0, chatLimit).map((chat) => {
+                  const rowClass = cn(
+                    'w-full flex items-center gap-3 p-4 text-left',
+                    chat.canOpen && 'transition-colors',
+                    chat.canOpen && (p.isDark ? 'hover:bg-white/5' : 'hover:bg-gray-50'),
+                  );
+                  const inner = (
+                    <>
+                      <div className="relative shrink-0">
                         <div
                           className={cn(
-                            'w-12 h-12 rounded-full flex items-center justify-center font-bold text-lg text-white',
+                            'w-12 h-12 overflow-hidden rounded-full flex items-center justify-center font-bold text-base text-white',
+                            chat.imageUrl && 'border-2 border-white/20',
                             p.isDark
                               ? 'bg-gradient-to-br from-cyan-600 to-blue-700'
                               : 'bg-gradient-to-br from-cyan-400 to-blue-500',
                           )}
                         >
-                          {chat.title.charAt(0)}
+                          {/* Without a photo, requests, organizers and support show the same icon as the hat inbox, not two letters. */}
+                          <PhotoOrInitials
+                            src={chat.imageUrl}
+                            name={chat.title}
+                            fallback={
+                              chat.type && chat.type !== 'direct'
+                                ? (() => {
+                                    const TypeIcon = CONVERSATION_TYPE_ICON[chat.type];
+                                    return <TypeIcon className="h-5 w-5" aria-hidden />;
+                                  })()
+                                : undefined
+                            }
+                          />
                         </div>
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3
+                            className={cn(
+                              INBOX_TYPO.rowTitle,
+                              chat.unread > 0 ? 'font-bold' : 'font-medium',
+                              p.head,
+                            )}
+                          >
+                            {chat.title}
+                          </h3>
+                          <span className={cn(INBOX_TYPO.rowMeta, 'shrink-0', p.muted)}>
+                            {chat.members} {t('μέλη', 'members')}
+                          </span>
+                        </div>
+                        {chat.canOpen && (chat.previewEl || chat.previewEn) && (
+                          <p className={cn(INBOX_TYPO.rowPreview, 'mt-0.5', p.sub)}>
+                            {t(chat.previewEl, chat.previewEn)}
+                          </p>
+                        )}
+                        {chat.lockReason && (
+                          <p className={cn(INBOX_TYPO.rowPreview, 'mt-0.5', p.muted)}>
+                            {t(chat.lockReason.el, chat.lockReason.en)}
+                          </p>
+                        )}
+                      </div>
+                      {chat.unread > 0 && (
+                        <span
                           className={cn(
-                            INBOX_TYPO.rowTitle,
-                            chat.unread > 0 ? 'font-bold' : 'font-medium',
-                            p.head,
+                            'min-w-[20px] h-5 px-1.5 flex items-center justify-center rounded-full shrink-0 shadow-soft tabular-nums',
+                            minimalMode ? 'minimal-attention-badge' : 'bg-brand text-brand-fg',
+                            INBOX_TYPO.unread,
                           )}
                         >
-                          {chat.title}
-                        </h3>
-                        <span className={cn(INBOX_TYPO.rowMeta, 'shrink-0', p.muted)}>
-                          {chat.members} {t('μέλη', 'members')}
+                          {chat.unread}
                         </span>
-                      </div>
-                      <p className={cn(INBOX_TYPO.rowPreview, 'mt-0.5', p.sub)}>
-                        {t(chat.previewEl, chat.previewEn)}
-                      </p>
+                      )}
+                    </>
+                  );
+                  return chat.canOpen ? (
+                    <button
+                      key={chat.key}
+                      type="button"
+                      onClick={() => openRow(chat)}
+                      className={rowClass}
+                    >
+                      {inner}
+                    </button>
+                  ) : (
+                    <div key={chat.key} className={rowClass}>
+                      {inner}
                     </div>
-                    {chat.unread > 0 && (
-                      <span className={cn('bg-brand text-white min-w-[20px] h-5 flex items-center justify-center rounded-full shrink-0 shadow-soft', INBOX_TYPO.unread)}>
-                        {chat.unread}
-                      </span>
-                    )}
-                  </button>
-                ))}
+                  );
+                })}
+                {filteredChats.length > chatLimit && (
+                  <div className="flex justify-center p-3">
+                    <button
+                      type="button"
+                      onClick={() => setChatLimit((n) => n + 12)}
+                      className="min-h-8 rounded-full border border-border bg-surface-raised px-4 text-xs font-bold text-ink hover:border-border-strong"
+                    >
+                      {t(`Περισσότερες συνομιλίες (${filteredChats.length - chatLimit})`, `More conversations (${filteredChats.length - chatLimit})`)}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -360,7 +439,14 @@ export default function InboxPageContent() {
       )}
 
       {activeTab === 'notifications' && (
-        <div className={cn('rounded-2xl border shadow-soft overflow-hidden', p.cardSurface, p.borderB)}>
+        <div
+          className={cn(
+            'overflow-hidden',
+            minimalMode
+              ? 'minimal-group-card'
+              : cn('rounded-2xl border shadow-soft', p.cardSurface, p.borderB),
+          )}
+        >
           {unreadPreview.length === 0 ? (
             <div className="p-5 text-center flex flex-col items-center">
               <CircleDashed className={cn('w-10 h-10 mb-3 opacity-40', p.muted)} />
@@ -386,7 +472,7 @@ export default function InboxPageContent() {
             <>
               <div className={cn('px-4 py-3 border-b flex items-center justify-between', p.borderB)}>
                 <h3 className={cn('font-bold text-sm', p.head)}>
-                  {t(`${unreadNotifications} νέες`, `${unreadNotifications} new`)}
+                  {t(countNoun(unreadNotifications, 'νέα', 'νέες'), `${unreadNotifications} new`)}
                 </h3>
                 <button
                   type="button"
@@ -396,7 +482,13 @@ export default function InboxPageContent() {
                   {t('Όλες', 'All')}
                 </button>
               </div>
-              <ul className={cn('divide-y', p.isDark ? 'divide-white/5' : 'divide-gray-100')}>
+              <ul
+                className={cn(
+                  minimalMode
+                    ? 'minimal-inset-list'
+                    : cn('divide-y', p.isDark ? 'divide-white/5' : 'divide-gray-100'),
+                )}
+              >
                 {unreadPreview.map((n) => (
                   <li key={n.id}>
                     <button

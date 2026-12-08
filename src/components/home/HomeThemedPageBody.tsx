@@ -1,4 +1,3 @@
-import { DiscoverCardImagePicker } from './DiscoverCardImagePicker';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { EventCard } from '../events/EventCard';
@@ -17,6 +16,7 @@ import { HomeFeedToolbar } from './HomeFeedToolbar';
 import { HomeDiscoverEnrichment } from './HomeDiscoverEnrichment';
 import { CollectionsRail } from '../outings/CollectionsRail';
 import { getTimeGreeting, getMotivation } from '../../lib/homeGreeting';
+import { EventConditionsPeek } from '../conditions/EventConditionsChip';
 import { useHomePageController } from '../../hooks/useHomePageController';
 import { HOME_TYPO } from '../../lib/typographyTokens';
 import { HOME_THEMED_TOKENS, type HomeThemedVariant } from '../../lib/homeThemedTokens';
@@ -60,7 +60,15 @@ export default function HomeThemedPageBody({ variant }: { variant: HomeThemedVar
     searchSuggestions,
     handleClearAll,
     searchQuery,
-    handleSearchChange,
+    handleHeroSearchInput,
+    pickSearchSuggestion,
+    eventMatches,
+    heroEvent,
+    pickHeroEvent,
+    heroCompare,
+    peekEvent,
+    conditionsOpen,
+    closeConditions,
   } = ctrl;
 
   const {
@@ -89,8 +97,7 @@ export default function HomeThemedPageBody({ variant }: { variant: HomeThemedVar
     refetch,
   } = feed;
 
-  const { depth: imageDepth, setDepth: setImageDepth, options: imageDepthOptions } =
-    useDiscoverCardImageDepth();
+  const { depth: imageDepth } = useDiscoverCardImageDepth();
   const currentUser = feed.currentUser;
   const firstName = currentUser?.name?.split(' ')[0] || t('φίλε', 'there');
   const greeting = getTimeGreeting(firstName, t);
@@ -101,31 +108,36 @@ export default function HomeThemedPageBody({ variant }: { variant: HomeThemedVar
         greeting={greeting}
         motivation={motivation}
         searchQuery={searchQuery}
-        onSearchChange={handleSearchChange}
+        onSearchChange={handleHeroSearchInput}
         searchRef={searchRef}
         showSearchSuggestions={showSearchSuggestions}
         onSearchFocus={() => setShowSearchSuggestions(true)}
         searchSuggestions={searchSuggestions}
-        onPickSuggestion={(s) => {
-          handleSearchChange(s);
-          setShowSearchSuggestions(false);
-        }}
+        onPickSuggestion={pickSearchSuggestion}
+        selectedEvent={heroEvent}
+        eventMatches={eventMatches}
+        onPickEvent={pickHeroEvent}
+        compare={heroCompare}
         richHero={
           <HomeRichHero
             tokens={tok}
             searchQuery={searchQuery}
-            onSearchChange={handleSearchChange}
+            onSearchChange={handleHeroSearchInput}
             searchRef={searchRef}
             showSearchSuggestions={showSearchSuggestions}
             onSearchFocus={() => setShowSearchSuggestions(true)}
             searchSuggestions={searchSuggestions}
-            onPickSuggestion={(s) => {
-              handleSearchChange(s);
-              setShowSearchSuggestions(false);
-            }}
+            onPickSuggestion={pickSearchSuggestion}
+            selectedEvent={heroEvent}
+            eventMatches={eventMatches}
+            onPickEvent={pickHeroEvent}
+            compare={heroCompare}
           />
         }
       />
+      {peekEvent && (
+        <EventConditionsPeek event={peekEvent} open={conditionsOpen} onClose={closeConditions} />
+      )}
 
       <HomeNextNightCard />
       <HomeWeekCard />
@@ -182,12 +194,6 @@ export default function HomeThemedPageBody({ variant }: { variant: HomeThemedVar
           schedule={schedule}
           setSchedule={setSchedule}
           quietReveal={quietReveal}
-        />
-
-        <DiscoverCardImagePicker
-          depth={imageDepth}
-          options={imageDepthOptions}
-          onChange={setImageDepth}
         />
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

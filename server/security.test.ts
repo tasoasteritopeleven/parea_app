@@ -75,6 +75,11 @@ describe('event writes', () => {
     expect(sanitizeEventInput({ title: 'x' }, false).errors).toContain('category is required');
     expect(sanitizeEventInput({ price: -5 }, true).ok).toBe(false);
     expect(sanitizeEventInput({ status: 'cancelled' }, true)).toMatchObject({ ok: true, value: { status: 'cancelled' } });
+    expect(sanitizeEventInput({ scheduleOverride: true, date: '2026-12-07', time: '19:00' }, true)).toMatchObject({
+      ok: true,
+      value: { scheduleOverride: true, date: '2026-12-07', time: '19:00' },
+    });
+    expect(sanitizeEventInput({ scheduleOverride: 'yes' }, true).ok).toBe(false);
     expect(sanitizeEventInput([], true).ok).toBe(false);
   });
   it('keeps only https links', () => {
@@ -105,13 +110,17 @@ describe('AI proxy and chat', () => {
     expect(checkChatSend({ conversationId: 'conv_2', senderId: 'u1', body: 'hi' }, 'u1', rooms).reason).toBe('room');
     expect(checkChatSend({ conversationId: 'conv_1', senderId: 'u1', body: 'x'.repeat(2001) }, 'u1', rooms).reason).toBe('body');
   });
-  it('only lets a known identity join a room, and honours membership when given', () => {
+  it('only lets a known identity join a room, and honours membership when given', async () => {
     const rooms = new Set<string>();
     expect(checkChatJoin('conv_1', undefined, rooms).reason).toBe('identity');
     expect(checkChatJoin('bad id!', 'u1', rooms).reason).toBe('conversation');
     expect(checkChatJoin('conv_1', 'u1', rooms).ok).toBe(true);
     expect(checkChatJoin('conv_2', 'u1', rooms, () => false).reason).toBe('membership');
     expect(checkChatJoin('conv_2', 'u1', rooms, (id, uid) => id === 'conv_2' && uid === 'u1').ok).toBe(true);
+    const { isChatMember } = await import('./chatMembership');
+    expect(checkChatJoin('g-nn1', 'u1', rooms, isChatMember).ok).toBe(true);
+    expect(checkChatJoin('g-nn1', 'stranger', rooms, isChatMember).reason).toBe('membership');
+    expect(checkChatJoin('unknown_room', 'u1', rooms, isChatMember).reason).toBe('membership');
   });
 });
 

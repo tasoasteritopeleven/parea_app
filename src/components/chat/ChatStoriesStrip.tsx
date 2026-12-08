@@ -7,6 +7,7 @@ import { useFittedOpenConversation } from '../../hooks/useFittedOpenConversation
 import { useStore } from '../../store';
 import type { ChatStory } from '../../types/chat';
 import { STORY_BG_GRADIENTS } from '../../lib/chatMediaCatalog';
+import { chatSendBlockedReason, chatSendError } from '../../lib/chatSend';
 import { fileToResizedDataUrl, imageErrorText } from '../../lib/imageResize';
 import { Modal } from '../common/Modal';
 import { cn } from '../../lib/utils';
@@ -28,6 +29,10 @@ export function ChatStoriesStrip({
   const reactToStory = useChatStore((s) => s.reactToStory);
   const addStory = useChatStore((s) => s.addStory);
   const sendRichMessage = useChatStore((s) => s.sendRichMessage);
+  const conversation = useChatStore((s) =>
+    conversationId ? s.conversations.find((c) => c.id === conversationId) : undefined,
+  );
+  const lockedReason = chatSendBlockedReason(conversation?.status);
   const openConversation = useFittedOpenConversation();
   const ensureDirectConversation = useChatStore((s) => s.ensureDirectConversation);
 
@@ -78,12 +83,16 @@ export function ChatStoriesStrip({
     setNewTag('');
     setNewPhoto(undefined);
     setCreateOpen(false);
-    toast.success(t('Το Story δημοσιεύτηκε (24ω)', 'Story published (24h)'));
+    toast.success(t('Η ιστορία δημοσιεύτηκε για 24 ώρες', 'Story published (24h)'));
   };
 
   const handleStoryReply = (e: React.FormEvent) => {
     e.preventDefault();
     if (!viewingStory || !viewer || !replyText.trim()) return;
+    if (lockedReason) {
+      toast.error(t(lockedReason.el, lockedReason.en));
+      return;
+    }
     let targetConvId = conversationId;
     if (!targetConvId) {
       targetConvId =
@@ -95,7 +104,7 @@ export function ChatStoriesStrip({
         }) ?? undefined;
     }
     if (targetConvId) {
-      sendRichMessage({
+      const sent = sendRichMessage({
         conversationId: targetConvId,
         senderId: viewer.id,
         body: replyText.trim(),
@@ -108,11 +117,16 @@ export function ChatStoriesStrip({
           bg: viewingStory.bgGradient,
         },
       });
+      const sendErr = chatSendError(sent);
+      if (sendErr) {
+        toast.error(t(sendErr.el, sendErr.en));
+        return;
+      }
       openConversation(targetConvId);
     }
     setReplyText('');
     setActiveIndex(null);
-    toast.success(t('Η απάντηση στάλθηκε στο chat', 'Reply sent to chat'));
+    toast.success(t('Η απάντηση στάλθηκε στη συνομιλία', 'Reply sent to chat'));
   };
 
   return (
@@ -133,7 +147,7 @@ export function ChatStoriesStrip({
             <Plus className="w-4 h-4" aria-hidden />
           </span>
           <span className="text-2xs font-bold text-ink-muted max-w-[52px] truncate">
-            {t('Story', 'Story')}
+            {t('Ιστορία', 'Story')}
           </span>
         </button>
 
@@ -287,18 +301,29 @@ export function ChatStoriesStrip({
                   type="text"
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
-                  placeholder={t('Απάντησε στο Story...', 'Reply to story...')}
+                  readOnly={Boolean(lockedReason)}
+                  aria-readonly={Boolean(lockedReason) || undefined}
+                  placeholder={
+                    lockedReason
+                      ? t(lockedReason.el, lockedReason.en)
+                      : t('Απάντησε στην ιστορία…', 'Reply to story...')
+                  }
                   className="flex-1 min-h-9 rounded-full bg-white/15 backdrop-blur-md border border-white/25 px-3.5 text-xs text-white placeholder:text-white/70 focus:outline-none focus:ring-2 focus:ring-white/50"
                 />
                 <button
                   type="submit"
-                  disabled={!replyText.trim()}
+                  disabled={!replyText.trim() || Boolean(lockedReason)}
                   aria-label={t('Αποστολή', 'Send')}
                   className="min-h-9 px-3 rounded-full bg-white text-gray-900 font-bold text-xs flex items-center gap-1 disabled:opacity-50"
                 >
                   <Send className="w-3.5 h-3.5" />
                 </button>
               </form>
+              {lockedReason ? (
+                <p className="text-center text-2xs font-semibold text-white/80">
+                  {t(lockedReason.el, lockedReason.en)}
+                </p>
+              ) : null}
             </div>
           </div>
         </div>
@@ -307,8 +332,9 @@ export function ChatStoriesStrip({
       {/* Create Story Modal */}
       <Modal
         open={createOpen}
+        aboveChat
         onClose={() => setCreateOpen(false)}
-        title={t('Δημιουργία Story (24ω)', 'Create Story (24h)')}
+        title={t('Νέα ιστορία για 24 ώρες', 'Create Story (24h)')}
         size="sm"
       >
         <form onSubmit={handlePublishStory} className="space-y-3">
@@ -328,23 +354,25 @@ export function ChatStoriesStrip({
             onChange={(e) => setNewCaption(e.target.value)}
             rows={2}
             maxLength={160}
-            placeholder={t('Κείμενο story…', 'Story caption…')}
+            placeholder={t('Κείμενο ιστορίας…', 'Story caption…')}
             className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-brand/40"
           />
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 p-1.5">
               {STORY_BG_GRADIENTS.map((g, i) => (
                 <button
                   key={g}
                   type="button"
                   onClick={() => setNewBg(g)}
                   aria-label={`${t('Χρώμα', 'Color')} ${i + 1}`}
-                  className={cn(
-                    'w-6 h-6 rounded-full border-2',
-                    newBg === g ? 'border-ink scale-110' : 'border-transparent',
-                  )}
-                  style={{ background: g }}
-                />
+                  aria-pressed={newBg === g}
+                  className="tap-area flex w-8 h-8 items-center justify-center rounded-full"
+                >
+                  <span
+                    className={cn('w-6 h-6 rounded-full border-2', newBg === g ? 'border-ink scale-110' : 'border-transparent')}
+                    style={{ background: g }}
+                  />
+                </button>
               ))}
             </div>
             <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border text-xs font-bold text-ink cursor-pointer hover:bg-surface">

@@ -141,6 +141,16 @@ describe.skipIf(!emulator)('firestore.rules', () => {
         await post('me', { base: 'only_me' });
         await post('fof', { base: 'friends_of_friends', reachIds: ['carol'] });
         await post('closed', { base: 'connections' }, { commentsDisabled: true });
+        await post('poll', { base: 'connections' }, {
+          poll: {
+            id: 'p1',
+            question: 'Πότε;',
+            options: [
+              { id: 'a', label: '20:00', voterIds: ['dave'] },
+              { id: 'b', label: '21:00', voterIds: [] },
+            ],
+          },
+        });
         // bob wrote on alice's wall; alice keeps others' posts to herself.
         await setDoc(doc(db, 'wallPosts/onAlice'), { authorId: 'bob', wallOwnerId: 'alice', text: 'hi', audience: { base: 'connections' }, createdAt: 1 });
         await setDoc(doc(db, 'wallSettings/alice'), { othersPostsAudience: { base: 'only_me' }, whoCanPost: { base: 'connections' }, whoCanComment: { base: 'connections' } });
@@ -173,6 +183,61 @@ describe.skipIf(!emulator)('firestore.rules', () => {
         await setDoc(doc(ctx.firestore(), 'socialGraph/alice'), { connections: ['bob', 'dave'], blocked: ['eve'] });
       });
       await assertFails(read('eve', 'pub'));
+    });
+
+    it('lets a reader change only their own poll vote', async () => {
+      const poll = (a: string[], b: string[], labelA = '20:00') => ({
+        poll: {
+          id: 'p1',
+          question: 'Πότε;',
+          options: [
+            { id: 'a', label: labelA, voterIds: a },
+            { id: 'b', label: '21:00', voterIds: b },
+          ],
+        },
+      });
+      const asBob = doc(as('bob'), 'wallPosts/poll');
+      // bob adds his own vote, then moves it.
+      await assertSucceeds(updateDoc(asBob, poll(['dave', 'bob'], [])));
+      await assertSucceeds(updateDoc(asBob, poll(['dave'], ['bob'])));
+      // bob cannot remove dave's vote, vote for carol, or rename an option.
+      await assertFails(updateDoc(asBob, poll([], ['bob'])));
+      await assertFails(updateDoc(asBob, poll(['dave'], ['bob', 'carol'])));
+      await assertFails(updateDoc(asBob, poll(['dave'], ['bob'], 'never')));
+      // duplicates and voting on two options do not count as a single vote.
+      await assertFails(updateDoc(asBob, poll(['dave'], ['bob', 'bob'])));
+      await assertFails(updateDoc(asBob, poll(['dave', 'bob'], ['bob'])));
+      // the author cannot rewrite someone else's votes through a poll edit.
+      await assertFails(updateDoc(doc(as('alice'), 'wallPosts/poll'), poll(['alice'], [])));
+      // a new poll starts with no votes.
+      await assertFails(
+        setDoc(doc(as('alice'), 'wallPosts/newPoll'), {
+          authorId: 'alice',
+          wallOwnerId: 'alice',
+          text: 'q',
+          audience: { base: 'connections' },
+          createdAt: serverTimestamp(),
+          ...poll(['bob'], []),
+        }),
+      );
+    });
+
+    it('accepts GIFs and Nakamas stickers as the app sends them, nothing else', async () => {
+      const svg = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"><text>🙌</text></svg>');
+      const base = { authorId: 'alice', wallOwnerId: 'alice', text: '', audience: { base: 'connections' } };
+      const write = (id: string, media: Record<string, string>) =>
+        setDoc(doc(as('alice'), `wallPosts/${id}`), { ...base, ...media, createdAt: serverTimestamp() });
+      await assertSucceeds(write('gif', { gifUrl: 'https://media.giphy.com/media/x/giphy.gif', gifFallbackUrl: svg }));
+      await assertSucceeds(write('sticker', { gifUrl: '/chat-hats/01-plan.png', gifFallbackUrl: svg }));
+      await assertSucceeds(write('svgSticker', { gifUrl: svg }));
+      await assertFails(write('js', { gifUrl: 'javascript:alert(1)' }));
+      await assertFails(write('http', { gifUrl: 'http://example.com/a.gif' }));
+      await assertFails(write('path', { gifUrl: '/chat-hats/../../secret' }));
+      await assertFails(write('png', { gifUrl: 'data:image/png;base64,AAAA' }));
+      // comments take the same media
+      await assertSucceeds(
+        addDoc(collection(as('bob'), 'wallPosts/conn/comments'), { authorId: 'bob', text: '', gifUrl: '/chat-hats/05-wear.png', gifFallbackUrl: svg, createdAt: serverTimestamp() }),
+      );
     });
 
     it('applies the wall owner’s setting to posts others wrote there', async () => {
@@ -303,7 +368,7 @@ describe.skipIf(!emulator)('firestore.rules', () => {
     beforeEach(async () => {
       await env.withSecurityRulesDisabled(async (ctx) => {
         const db = ctx.firestore();
-        await setDoc(doc(db, 'groups/g1'), { hostId: 'alice', memberIds: ['alice', 'bob', 'carol'] });
+        await setDoc(doc(db, 'groups/g1'), { hostId: 'alice', eventId: 'e1', memberIds: ['alice', 'bob', 'carol'] });
         await setDoc(doc(db, 'groups/closed'), { hostId: 'alice', memberIds: ['alice', 'bob'], checkInClosedAt: 1 });
         await setDoc(doc(db, 'planInvites/inv1'), { groupId: 'g1', eventId: 'e1', hostId: 'alice', coverId: 'soc-teal', createdAt: 1 });
         await setDoc(doc(db, 'strikes/s1'), { userId: 'bob', kind: 'no_show', at: 1, reliabilityDelta: -15 });
@@ -351,6 +416,32 @@ describe.skipIf(!emulator)('firestore.rules', () => {
       await assertFails(setDoc(doc(as('bob'), 'planInvites/inv4'), { groupId: 'g1', eventId: 'e1', hostId: 'alice', coverId: 'soc-sand', createdAt: 1 }));
       await assertFails(updateDoc(doc(as('bob'), 'planInvites/inv1'), { coverId: 'x' }));
       await assertSucceeds(updateDoc(doc(as('alice'), 'planInvites/inv1'), { coverId: 'soc-plum' }));
+    });
+
+    it('keeps «Ξανά μαζί» marks private, limited to my own group, and matches read-only', async () => {
+      const pick = (uid: string, to: string[], extra: Record<string, unknown> = {}) => ({ uid, eventId: 'e1', groupId: 'g1', to, at: serverTimestamp(), ...extra });
+      await assertSucceeds(setDoc(doc(as('bob'), 'seeAgainPicks/e1_bob'), pick('bob', ['carol'])));
+      await assertSucceeds(getDoc(doc(as('bob'), 'seeAgainPicks/e1_bob')));
+      // Nobody else reads them — not even the person marked.
+      await assertFails(getDoc(doc(as('carol'), 'seeAgainPicks/e1_bob')));
+      await assertFails(getDoc(doc(as('alice', { role: 'moderator' }), 'seeAgainPicks/e1_bob')));
+      // As someone else, under another id, for a stranger, myself, or a group I am not in.
+      await assertFails(setDoc(doc(as('carol'), 'seeAgainPicks/e1_bob'), pick('bob', ['carol'])));
+      await assertFails(setDoc(doc(as('bob'), 'seeAgainPicks/e9_bob'), pick('bob', ['carol'])));
+      await assertFails(setDoc(doc(as('bob'), 'seeAgainPicks/e1_bob'), pick('bob', ['eve'])));
+      await assertFails(setDoc(doc(as('bob'), 'seeAgainPicks/e1_bob'), pick('bob', ['bob'])));
+      await assertFails(setDoc(doc(as('eve'), 'seeAgainPicks/e1_eve'), pick('eve', ['bob'])));
+      await assertFails(setDoc(doc(as('bob'), 'seeAgainPicks/e1_bob'), pick('bob', ['carol'], { at: 1 })));
+      await assertFails(setDoc(doc(as('bob'), 'seeAgainPicks/e1_bob'), pick('bob', ['carol'], { note: 'x' })));
+      // Guests (anonymous sign-in) cannot mark anyone.
+      await assertFails(setDoc(doc(as('carol', { firebase: { sign_in_provider: 'anonymous' } }), 'seeAgainPicks/e1_carol'), pick('carol', ['bob'])));
+      // Matches: the two people read them; nobody writes them from a client.
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'seeAgainMatches/e1:bob:carol'), { eventId: 'e1', members: ['bob', 'carol'], at: 1 });
+      });
+      await assertSucceeds(getDoc(doc(as('carol'), 'seeAgainMatches/e1:bob:carol')));
+      await assertFails(getDoc(doc(as('alice'), 'seeAgainMatches/e1:bob:carol')));
+      await assertFails(setDoc(doc(as('bob'), 'seeAgainMatches/e1:alice:bob'), { eventId: 'e1', members: ['alice', 'bob'], at: 1 }));
     });
 
     it('allows one appeal by the person concerned and decisions by moderators only', async () => {

@@ -156,6 +156,7 @@ export function sanitizeEventInput(body: unknown, partial: boolean): SanitizeRes
   put('status', b.status, !(STATUSES as readonly unknown[]).includes(b.status));
   put('isTrending', b.isTrending, typeof b.isTrending !== 'boolean');
   put('isPlatformEvent', b.isPlatformEvent, typeof b.isPlatformEvent !== 'boolean');
+  put('scheduleOverride', b.scheduleOverride, typeof b.scheduleOverride !== 'boolean');
   if (b.tags !== undefined) {
     const tags = Array.isArray(b.tags) ? b.tags.filter((t) => typeof t === 'string' && t.length <= 40).slice(0, 12) : null;
     if (!tags) errors.push('invalid tags');

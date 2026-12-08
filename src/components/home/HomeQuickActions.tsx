@@ -50,7 +50,7 @@ export function HomeQuickActions({
       icon: Calendar,
       title: t('Διοργάνωσε εκδήλωση', 'Host Event'),
       body: t(
-        'Δημιούργησε την δική σου εμπειρία.',
+        'Δημιούργησε τη δική σου εμπειρία.',
         'Create your own experience.',
       ),
       to: '/create',

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Card } from '../common/Card';
-import { MessageCircle, MapPin, Calendar, Clock, ShieldAlert, CheckCircle, XCircle, Users, CalendarClock, CalendarCheck, Compass, PartyPopper, ChevronDown } from 'lucide-react';
+import { Bookmark, MessageCircle, MapPin, Calendar, Clock, ShieldAlert, CheckCircle, XCircle, Users, CalendarClock, CalendarCheck, Compass, PartyPopper, ChevronDown, MoreHorizontal, ExternalLink } from 'lucide-react';
 import { useStore } from '../../store';
+import { useUIStore } from '../../store/uiStore';
 import { Link, useNavigate } from 'react-router-dom';
 import { parseISO, differenceInDays } from 'date-fns';
 import { toast } from 'sonner';
@@ -17,12 +18,12 @@ import { PersonAvatar } from '../wall/PersonAvatar';
 import { PLANS_TYPO } from '../../lib/typographyTokens';
 import type { Group } from '../../types';
 import { formatPlanWhen } from '../../lib/dateLocale';
+import { EventConditionsChip } from '../conditions/EventConditionsChip';
 import { usePublishPageSnapshot } from '../../hooks/usePublishPageSnapshot';
 import { eventStartMs, LATE_CANCEL_MS } from '../../store/outingsSlice';
 import { isLiveCatalogEvent } from '../../lib/eventDisplay';
 import { EmptyState } from '../common/EmptyState';
 import { formatCountdown } from '../../lib/countdown';
-import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
 import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 import { CardImageDepthFrame } from '../events/CardImageDepthFrame';
 import { cardImageDepthFlags } from '../../lib/discoverCardImagePreview';
@@ -51,13 +52,35 @@ export default function PlansPageContent() {
   const p = usePageContrast();
   const cardImage = useDiscoverCardImageDepth();
   const flags = cardImageDepthFlags(cardImage.depth);
+  const minimalMode = useUIStore((s) => s.minimalMode);
   const [activeTab, setActiveTab] = useState<'upcoming' | 'pending' | 'past'>('upcoming');
   const [showLeaveConfirm, setShowLeaveConfirm] = useState<string | null>(null);
+  const [showLaterInMinimal, setShowLaterInMinimal] = useState(false);
+  const [menuEventId, setMenuEventId] = useState<string | null>(null);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
   // Phones: after the next 3 plans, the rest wait in a short list and open into a card.
   const isMobile = useIsMobile();
   const [openedPlans, setOpenedPlans] = useState<Set<string>>(() => new Set());
   const [focusPlanId, setFocusPlanId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!menuEventId) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
+        setMenuEventId(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuEventId(null);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuEventId]);
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
     return () => window.clearInterval(id);
@@ -76,6 +99,7 @@ export default function PlansPageContent() {
   const groups = useStore((s) => s.groups);
   const users = useStore((s) => s.users);
   const currentUser = useStore((s) => s.currentUser);
+  const savedEvents = useStore((s) => s.savedEvents) || [];
   const waitlistedEvents = useStore((s) => s.waitlistedEvents);
   const feedbackSubmitted = useStore((s) => s.feedbackSubmitted);
   const leaveGroup = useStore((s) => s.leaveGroup);
@@ -148,18 +172,42 @@ export default function PlansPageContent() {
   );
 
   return (
-    <div className="mx-auto max-w-full space-y-4 md:space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-500">
-      <div>
+    <div
+      ref={menuContainerRef}
+      className={cn(
+        minimalMode ? 'mx-auto max-w-2xl space-y-6 pb-24 md:pb-10' : 'mx-auto max-w-full space-y-4 md:space-y-4',
+        'animate-in fade-in slide-in-from-bottom-2 duration-500',
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
         <h1 className={cn(PLANS_TYPO.pageTitle, p.head)}>{t(`Τα Σχέδιά μου`, `My Plans`)}</h1>
+        {minimalMode && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Link
+              to="/saved"
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-ink/[0.045] px-2.5 text-xs font-semibold text-ink hover:bg-ink/[0.08] transition-colors"
+            >
+              <Bookmark className="h-3.5 w-3.5 text-ink-muted" aria-hidden />
+              <span>{t('Αποθηκευμένες', 'Saved')}</span>
+              {savedEvents.length > 0 && (
+                <span className="tabular-nums text-ink-muted">({savedEvents.length})</span>
+              )}
+            </Link>
+            <Link
+              to="/agenda"
+              aria-label={t('Το Ημερολόγιό μου', 'My Calendar')}
+              title={t('Το Ημερολόγιό μου', 'My Calendar')}
+              className="inline-flex h-8 w-8 sm:w-auto sm:px-2.5 items-center justify-center gap-1.5 rounded-xl bg-ink/[0.045] text-xs font-semibold text-ink hover:bg-ink/[0.08] transition-colors"
+            >
+              <Calendar className="h-3.5 w-3.5 text-ink-muted" aria-hidden />
+              <span className="hidden sm:inline">{t('Ημερολόγιο', 'Calendar')}</span>
+            </Link>
+          </div>
+        )}
       </div>
-      <DiscoverCardImagePicker
-        depth={cardImage.depth}
-        options={cardImage.options}
-        onChange={cardImage.setDepth}
-      />
 
-      {/* Next-event highlight */}
-      {nextEvent && nextEventDays !== null && nextEventDays <= 7 && (
+      {/* Next-event highlight (suppressed in minimalMode to avoid duplicating Row #1 directly below) */}
+      {!minimalMode && nextEvent && nextEventDays !== null && nextEventDays <= 7 && (
         <button
           type="button"
           onClick={() => {
@@ -172,7 +220,7 @@ export default function PlansPageContent() {
             <CalendarClock className={cn('w-5 h-5', p.statVal)} />
           </div>
           <div className="min-w-0 flex-1">
-            <p className={cn('text-xs font-bold tracking-wide', p.muted)}>{tu('Επόμενη εκδήλωση', 'Next up')}</p>
+            <p className={cn('text-xs font-bold tracking-wide', p.muted)}>{t('Επόμενη εκδήλωση', 'Next up')}</p>
             <p className={cn(PLANS_TYPO.nextTitle, p.head)}>{nextEvent.title}</p>
           </div>
           <span className={cn('shrink-0 text-xs font-bold px-2.5 py-1 rounded-full', p.statBg, p.statVal)}>
@@ -206,6 +254,318 @@ export default function PlansPageContent() {
         }
         errorTitle={t('Αδυναμία φόρτωσης σχεδίων', 'Could not load plans')}
       >
+      {minimalMode ? (
+        <div className="space-y-5">
+          {activeTab === 'upcoming' && (
+            upcomingEvents.length === 0 ? (
+              <EmptyState
+                icon={Compass}
+                character="explorer"
+                title={t('Κανένα επερχόμενο σχέδιο', 'No upcoming plans')}
+                actionLabel={t('Ανακάλυψη', 'Discover')}
+                onAction={() => navigate('/')}
+                className="py-8"
+              />
+            ) : (() => {
+              const primaryUpcoming = upcomingEvents.slice(0, PLAN_CARDS_FIRST);
+              const laterUpcoming = upcomingEvents.slice(PLAN_CARDS_FIRST);
+              const renderMinimalPlanRow = (event: (typeof upcomingEvents)[number], isFirst: boolean) => {
+                const group = getUserGroupForEvent(event.id, groups, currentUser?.id);
+                const isConfirmed = group?.status === 'confirmed';
+                const start = eventStartMs(event);
+                const isImminent = isFirst && nextEventDays !== null && nextEventDays <= 7;
+                const menuOpen = menuEventId === event.id;
+
+                return (
+                  <li
+                    key={event.id}
+                    id={`plan-${event.id}`}
+                    className="nakamas-card relative flex flex-col gap-3 rounded-2xl border border-border/80 bg-surface-raised p-4 sm:p-5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/events/${event.id}`)}
+                        aria-label={event.title}
+                        className="shrink-0 rounded-xl overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <EventCoverImg
+                          event={event}
+                          className="h-12 w-12 sm:h-14 sm:w-14 object-cover"
+                        />
+                      </button>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className={cn(PLANS_TYPO.cardMeta, 'text-ink-muted tabular-nums truncate flex items-center gap-1.5')}>
+                          {isImminent && (
+                            <>
+                              <span className="font-bold text-accent-strong">
+                                {start === null ? t('Επόμενο', 'Next') : formatCountdown(start, nowMs, language)}
+                              </span>
+                              <span aria-hidden>·</span>
+                            </>
+                          )}
+                          {!isConfirmed && (
+                            <>
+                              <span className="font-semibold text-amber-700 dark:text-amber-300">
+                                {t('Εκκρεμής', 'Pending')}
+                              </span>
+                              <span aria-hidden>·</span>
+                            </>
+                          )}
+                          <span className="truncate">
+                            {formatPlanWhen(event.date, event.time, language)}
+                            {group ? ` · ${group.members.length}/${group.targetSize}` : ''}
+                          </span>
+                        </p>
+                        <h3 className={cn(PLANS_TYPO.cardTitle, 'text-ink truncate')}>
+                          <Link to={`/events/${event.id}`} className="hover:underline">
+                            {event.title}
+                          </Link>
+                        </h3>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 sm:justify-end shrink-0">
+                      <div className="flex items-center gap-1.5 flex-1 sm:flex-initial">
+                        {isFirst && (
+                          <EventConditionsChip
+                            event={event}
+                            withinDays={16}
+                            requireForecast
+                            className="!min-h-8 !border-transparent !bg-transparent !px-1.5 text-ink-muted hover:!bg-ink/[0.05] hover:text-ink font-medium"
+                          />
+                        )}
+                        {group && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/night/${group.id}`)}
+                              className={cn(
+                                PLANS_TYPO.cta,
+                                'inline-flex h-8 flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-xl bg-accent px-3 text-accent-fg hover:bg-accent-strong transition-colors',
+                              )}
+                            >
+                              <PartyPopper className="h-3.5 w-3.5" aria-hidden />
+                              {t('Η βραδιά μας', 'Our night')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/chat/${group.id}`)}
+                              aria-label={t('Συνομιλία', 'Chat')}
+                              title={t('Συνομιλία', 'Chat')}
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-ink/[0.045] text-ink hover:bg-ink/[0.08] transition-colors"
+                            >
+                              <MessageCircle className="h-4 w-4 text-ink-muted" aria-hidden />
+                            </button>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="relative shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setMenuEventId((curr) => (curr === event.id ? null : event.id))}
+                          aria-label={t('Περισσότερες ενέργειες', 'More actions')}
+                          aria-haspopup="menu"
+                          aria-expanded={menuOpen}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-ink-muted hover:bg-ink/[0.05] hover:text-ink transition-colors"
+                        >
+                          <MoreHorizontal className="h-4 w-4" aria-hidden />
+                        </button>
+                        {menuOpen && (
+                          <div
+                            role="menu"
+                            className="absolute right-0 top-9 z-dropdown min-w-[180px] rounded-xl border border-border bg-surface-raised py-1 shadow-soft-lg"
+                          >
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuEventId(null);
+                                navigate(`/events/${event.id}`);
+                              }}
+                              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-ink hover:bg-ink/[0.04]"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5 text-ink-muted" aria-hidden />
+                              {t('Λεπτομέρειες εκδήλωσης', 'Event details')}
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuEventId(null);
+                                setShowLeaveConfirm(event.id);
+                              }}
+                              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                            >
+                              <XCircle className="h-3.5 w-3.5" aria-hidden />
+                              {t('Αποχώρηση από ομάδα', 'Leave group')}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                );
+              };
+
+              return (
+                <div className="space-y-5">
+                  <ul className="space-y-3.5 sm:space-y-4">
+                    {primaryUpcoming.map((ev, idx) => renderMinimalPlanRow(ev, idx === 0))}
+                  </ul>
+
+                  {laterUpcoming.length > 0 && (
+                    <div className="space-y-3.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowLaterInMinimal((v) => !v)}
+                        aria-expanded={showLaterInMinimal}
+                        className="flex w-full items-center justify-between gap-3 rounded-2xl border border-border/80 bg-surface-raised px-4 py-3.5 text-left text-sm font-medium text-ink transition-colors hover:bg-ink/[0.02]"
+                      >
+                        <span>
+                          {t(
+                            `Αργότερα · ${laterUpcoming.length} ακόμη σχέδια`,
+                            `Later · ${laterUpcoming.length} more plans`,
+                          )}
+                        </span>
+                        <ChevronDown
+                          className={cn(
+                            'h-4 w-4 shrink-0 text-ink-muted transition-transform',
+                            showLaterInMinimal && 'rotate-180',
+                          )}
+                          aria-hidden
+                        />
+                      </button>
+
+                      {showLaterInMinimal && (
+                        <ul className="space-y-3.5 sm:space-y-4">
+                          {laterUpcoming.map((ev) => renderMinimalPlanRow(ev, false))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()
+          )}
+
+          {activeTab === 'pending' && (
+            pendingEvents.length === 0 ? (
+              <EmptyState
+                icon={Clock}
+                character="crew"
+                title={t('Καμία εκκρεμής ομάδα', 'No pending groups')}
+                actionLabel={t('Ανακάλυψη', 'Discover')}
+                onAction={() => navigate('/')}
+                className="py-8"
+              />
+            ) : (
+              <ul className="space-y-3.5 sm:space-y-4">
+                {pendingEvents.map((event) => {
+                  const group =
+                    getPendingGroupForEvent(event.id, groups) ??
+                    groups.find(
+                      (g) =>
+                        g.eventId === event.id &&
+                        Boolean(currentUser) &&
+                        (g.waitlist?.includes(currentUser!.id) || g.pendingMembers?.includes(currentUser!.id)),
+                    );
+                  const needed = group ? Math.max(0, group.targetSize - group.members.length) : 0;
+                  return (
+                    <li key={event.id} className="nakamas-card flex flex-col gap-3 rounded-2xl border border-border/80 bg-surface-raised p-4 sm:p-5 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex min-w-0 items-center gap-3.5">
+                        <EventCoverImg event={event} className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 rounded-xl object-cover grayscale" />
+                        <div className="min-w-0 space-y-1">
+                          <p className={cn(PLANS_TYPO.cardMeta, 'text-ink-muted tabular-nums truncate')}>
+                            {formatPlanWhen(event.date, event.time, language)}
+                            {needed > 0 ? ` · ${t(`Απομένουν ${needed}`, `${needed} needed`)}` : ''}
+                          </p>
+                          <h3 className={cn(PLANS_TYPO.cardTitle, 'text-ink truncate')}>{event.title}</h3>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {group && (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/night/${group.id}`)}
+                            className={cn(PLANS_TYPO.cta, 'inline-flex h-8 items-center gap-1.5 rounded-xl bg-accent px-3 text-accent-fg hover:bg-accent-strong transition-colors')}
+                          >
+                            {t('Η βραδιά μας', 'Our night')}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/events/${event.id}`)}
+                          className={cn(PLANS_TYPO.cta, 'inline-flex h-8 items-center rounded-xl bg-ink/[0.045] px-3 text-ink hover:bg-ink/[0.08] transition-colors')}
+                        >
+                          {t('Κατάσταση', 'Status')}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+          )}
+
+          {activeTab === 'past' && (
+            pastEvents.length === 0 ? (
+              <EmptyState
+                icon={CalendarCheck}
+                character="spark"
+                title={t('Κανένα ολοκληρωμένο σχέδιο', 'No completed plans yet')}
+                actionLabel={t('Ανακάλυψη', 'Discover')}
+                onAction={() => navigate('/')}
+                className="py-8"
+              />
+            ) : (
+              <div className="space-y-3.5">
+                {needsRating > 0 && (
+                  <p className="text-xs font-semibold flex items-center gap-1.5 text-ink-muted">
+                    <ShieldAlert className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden />
+                    {needsRating === 1
+                      ? t('1 εκδήλωση περιμένει την αξιολόγησή σου', '1 event awaiting your feedback')
+                      : t(`${needsRating} εκδηλώσεις περιμένουν την αξιολόγησή σου`, `${needsRating} events awaiting your feedback`)}
+                  </p>
+                )}
+                <ul className="space-y-3.5 sm:space-y-4">
+                {pastEvents.map((event) => (
+                  <li key={event.id} className="nakamas-card flex flex-col gap-3 rounded-2xl border border-border/80 bg-surface-raised p-4 sm:p-5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <EventCoverImg event={event} className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 rounded-xl object-cover" />
+                      <div className="min-w-0 space-y-1">
+                        <p className={cn(PLANS_TYPO.cardMeta, 'text-ink-muted tabular-nums truncate')}>
+                          {formatPlanWhen(event.date, event.time, language)}
+                        </p>
+                        <h3 className={cn(PLANS_TYPO.cardTitle, 'text-ink truncate')}>{event.title}</h3>
+                      </div>
+                    </div>
+                    <div className="shrink-0">
+                      {!feedbackSubmitted[event.id] ? (
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/history/feedback/${event.id}`)}
+                          className={cn(PLANS_TYPO.cta, 'inline-flex h-8 items-center rounded-xl bg-accent px-3.5 text-accent-fg hover:bg-accent-strong transition-colors')}
+                        >
+                          {t('Αξιολόγηση', 'Rate Experience')}
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600">
+                          <CheckCircle className="h-4 w-4" aria-hidden />
+                          {t('Αξιολόγηση υποβλήθηκε', 'Feedback submitted')}
+                        </span>
+                      )}
+                    </div>
+                  </li>
+                ))}
+                </ul>
+              </div>
+            )
+          )}
+        </div>
+      ) : (
+      <>
       {activeTab === 'upcoming' && (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {upcomingCards.map(event => {
@@ -225,15 +585,21 @@ export default function PlansPageContent() {
               onPhotoClick={() => navigate(`/events/${event.id}`)}
               photoAriaLabel={event.title}
               top={
-                isConfirmed ? (
-                  <div className="absolute top-2 left-2 z-10 bg-brand/95 text-white px-2 py-0.5 rounded-lg text-2xs font-bold tracking-wide">
-                    {t('Επιβεβαιωμένο', 'Confirmed')}
+                <>
+                  {isConfirmed ? (
+                    <div className="absolute top-2 left-2 z-10 bg-brand/95 text-white px-2 py-0.5 rounded-lg text-2xs font-bold tracking-wide">
+                      {t('Επιβεβαιωμένο', 'Confirmed')}
+                    </div>
+                  ) : (
+                    <div className="absolute top-2 left-2 z-10 bg-amber-600/95 text-white px-2 py-0.5 rounded-lg text-2xs font-bold tracking-wide">
+                      {t('Εκκρεμής', 'Pending')}
+                    </div>
+                  )}
+                  {/* That evening's forecast; a tap opens «Πριν πας». */}
+                  <div className="absolute top-2 right-2 z-10">
+                    <EventConditionsChip event={event} tone="photo" withinDays={16} />
                   </div>
-                ) : (
-                  <div className="absolute top-2 left-2 z-10 bg-amber-600/95 text-white px-2 py-0.5 rounded-lg text-2xs font-bold tracking-wide">
-                    {t('Εκκρεμής', 'Pending')}
-                  </div>
-                )
+                </>
               }
               overlay={
                 <>
@@ -241,7 +607,7 @@ export default function PlansPageContent() {
                     <h3 className={cn(PLANS_TYPO.cardTitle, 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]')}>
                       <Link
                         to={`/events/${event.id}`}
-                        className="tap-area-y rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                        className="-my-[5px] inline-block rounded-sm py-[5px] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                       >
                         {event.title}
                       </Link>
@@ -336,7 +702,7 @@ export default function PlansPageContent() {
                   <h3 className={cn(PLANS_TYPO.cardTitle, p.head)}>
                     <Link
                       to={`/events/${event.id}`}
-                      className="tap-area-y rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      className="-my-[5px] inline-block rounded-sm py-[5px] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       {event.title}
                     </Link>
@@ -440,7 +806,6 @@ export default function PlansPageContent() {
                         setOpenedPlans((prev) => new Set(prev).add(event.id));
                         setFocusPlanId(event.id);
                       }}
-                      aria-expanded={false}
                       className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-surface"
                     >
                       <EventCoverImg event={event} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" />
@@ -698,6 +1063,8 @@ export default function PlansPageContent() {
           </div>
         )}
       </div>
+      )}
+      </>
       )}
       </ResourceStateGate>
 

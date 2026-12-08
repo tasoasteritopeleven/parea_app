@@ -7,18 +7,28 @@ import type {
   ChatReplyRef,
   ChatMediaAttachment,
   ChatPoll,
+  ChatSmartRef,
   ChatStory,
   ChatStoryRef,
   MessageType,
 } from '../types/chat';
+import { stripSmartRefMarkup } from '../lib/smartLinks';
 import { DEFAULT_CHAT_PRIVACY } from '../types/chat';
 import { mockConversations, mockChatMessages, mockChatStories } from '../data/mockChatData';
 import { emitChatMessage, joinChatRoom } from '../lib/realtime/socket';
+import { addGroupRoomMember, ensureDirectRoom, ensureGroupRoom, syncGroupAdmission } from '../services/chatRoomsApi';
 import { isFirebaseConfigured as isFirebaseChatEnabled } from '../lib/firebaseConfig';
 import { SYS_COORDINATION_UNLOCKED, SYS_DM_UNLOCKED } from '../lib/chatSystemCopy';
 import { MAX_POPUP_WINDOWS, desktopPopupSlots, popupMaxFromViewport } from '../lib/popupChatLayout';
+import {
+  acceptChatSend,
+  chatSendBlockedReason,
+  rejectChatSend,
+  type ChatSendResult,
+} from '../lib/chatSend';
 
 export { MAX_POPUP_WINDOWS };
+export type { ChatSendResult };
 
 export interface ChatReport {
   id: string;
@@ -40,6 +50,7 @@ export interface SendRichMessageInput {
   media?: ChatMediaAttachment;
   poll?: ChatPoll;
   storyRef?: ChatStoryRef;
+  smartRefs?: ChatSmartRef[];
 }
 
 interface ChatState {
@@ -64,8 +75,8 @@ interface ChatState {
   closeConversation: (id: string) => void;
   minimizeConversation: (id: string) => void;
   fitActiveWindowsToViewport: (viewportWidth: number) => void;
-  sendMessage: (conversationId: string, body: string, senderId: string) => void;
-  sendRichMessage: (input: SendRichMessageInput) => string;
+  sendMessage: (conversationId: string, body: string, senderId: string) => ChatSendResult;
+  sendRichMessage: (input: SendRichMessageInput) => ChatSendResult;
   /** Φ17 — inbound message (simulated/peer): appends + bumps unreadCount. */
   receiveMessage: (conversationId: string, body: string, senderId: string, type?: ChatMessage['type']) => void;
   toggleReaction: (messageId: string, emoji: string, userId: string) => void;
@@ -98,6 +109,7 @@ interface ChatState {
     participantUserIds: string[];
     meetingPoint?: string;
     openWindow?: boolean;
+    selfUserId?: string;
   }) => string;
   ensureDirectConversation: (input: {
     selfUserId: string;
@@ -107,13 +119,34 @@ interface ChatState {
   }) => string | null;
 }
 
+/** Register this person on the admission roster before Socket.IO join/send/call. */
+export async function prepareRelayAdmission(conversationId: string, selfId: string): Promise<void> {
+  const conv = useChatStore.getState().conversations.find((c) => c.id === conversationId);
+  if (conv?.type === 'direct' || conversationId.includes('_dm_')) {
+    const peer = conv?.participantUserIds.find((id) => id !== selfId);
+    if (peer) await ensureDirectRoom(conversationId, peer, selfId);
+    return;
+  }
+  const groupId = conv?.groupId ?? (conversationId.startsWith('conv_') ? conversationId.slice(5) : conversationId);
+  if (!groupId) return;
+  await ensureGroupRoom(groupId, selfId);
+  await addGroupRoomMember(groupId, selfId, selfId);
+}
+
 function previewForRich(input: SendRichMessageInput): { el: string; en: string } {
+  const cleanBody = stripSmartRefMarkup(input.body);
   if (input.media?.kind === 'gif') return { el: 'GIF · ' + (input.media.label || 'GIF'), en: 'GIF · ' + (input.media.label || 'GIF') };
   if (input.media?.kind === 'voice') return { el: '🎙️ Φωνητικό μήνυμα', en: '🎙️ Voice message' };
   if (input.media?.kind === 'image') return { el: '📷 Φωτογραφία', en: '📷 Photo' };
   if (input.poll) return { el: `📊 ${input.poll.question}`.slice(0, 80), en: `📊 ${input.poll.question}`.slice(0, 80) };
-  if (input.storyRef) return { el: `Απάντηση στο story: ${input.body}`.slice(0, 80), en: `Story reply: ${input.body}`.slice(0, 80) };
-  return { el: input.body.slice(0, 80), en: input.body.slice(0, 80) };
+  if (input.storyRef) return { el: `Απάντηση στο story: ${cleanBody}`.slice(0, 80), en: `Story reply: ${cleanBody}`.slice(0, 80) };
+  if (!cleanBody && input.smartRefs?.length) {
+    return {
+      el: input.smartRefs[0].labelEl.slice(0, 80),
+      en: input.smartRefs[0].labelEn.slice(0, 80),
+    };
+  }
+  return { el: cleanBody.slice(0, 80), en: cleanBody.slice(0, 80) };
 }
 
 export const useChatStore = create<ChatState>()(
@@ -183,10 +216,13 @@ export const useChatStore = create<ChatState>()(
         })),
 
       sendMessage: (conversationId, body, senderId) => {
-        get().sendRichMessage({ conversationId, senderId, body, type: 'text' });
+        return get().sendRichMessage({ conversationId, senderId, body, type: 'text' });
       },
 
       sendRichMessage: (input) => {
+        const conv = get().conversations.find((c) => c.id === input.conversationId);
+        const blocked = chatSendBlockedReason(conv?.status);
+        if (blocked) return rejectChatSend(blocked);
         const id = `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         const createdAt = new Date().toISOString();
         const msg: ChatMessage = {
@@ -203,6 +239,7 @@ export const useChatStore = create<ChatState>()(
           ...(input.media ? { media: input.media } : {}),
           ...(input.poll ? { poll: input.poll } : {}),
           ...(input.storyRef ? { storyRef: input.storyRef } : {}),
+          ...(input.smartRefs?.length ? { smartRefs: input.smartRefs } : {}),
           readBy: [input.senderId],
         };
         const preview = previewForRich(input);
@@ -223,16 +260,18 @@ export const useChatStore = create<ChatState>()(
             ),
           };
         });
-        const wireBody = input.body || preview.en;
+        const wireBody = stripSmartRefMarkup(input.body) || preview.en;
         if (isFirebaseChatEnabled()) {
           void import('../lib/realtime/firebaseChat').then(({ sendFirebaseMessage }) =>
             sendFirebaseMessage(input.conversationId, input.senderId, wireBody),
           );
         } else {
-          joinChatRoom(input.conversationId);
-          emitChatMessage(input.conversationId, input.senderId, wireBody);
+          void prepareRelayAdmission(input.conversationId, input.senderId).then(() => {
+            joinChatRoom(input.conversationId);
+            emitChatMessage(input.conversationId, input.senderId, wireBody);
+          });
         }
-        return id;
+        return acceptChatSend(id);
       },
 
       receiveMessage: (conversationId, body, senderId, type = 'text') => {
@@ -506,7 +545,9 @@ export const useChatStore = create<ChatState>()(
         participantUserIds,
         meetingPoint,
         openWindow = false,
+        selfUserId,
       }) => {
+        if (selfUserId) void syncGroupAdmission(groupId, selfUserId, participantUserIds);
         const existing = get().conversations.find(
           (c) => c.groupId === groupId && c.type === 'event_group',
         );
@@ -594,6 +635,7 @@ export const useChatStore = create<ChatState>()(
               pair.every((id) => c.participantUserIds.includes(id))),
         );
         if (existing) {
+          void ensureDirectRoom(existing.id, peerUserId, selfUserId);
           if (openWindow) get().openConversation(existing.id, { maxWindows: popupMaxFromViewport() });
           return existing.id;
         }
@@ -629,6 +671,7 @@ export const useChatStore = create<ChatState>()(
           messages: [...s.messages, sysMsg],
         }));
 
+        void ensureDirectRoom(conversationId, peerUserId, selfUserId);
         if (openWindow) get().openConversation(conversationId, { maxWindows: popupMaxFromViewport() });
         return conversationId;
       },

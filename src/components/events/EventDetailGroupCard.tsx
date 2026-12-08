@@ -208,10 +208,10 @@ export function EventDetailGroupCard({
         <div>
           <div className={cn('flex items-center gap-1.5 card-meta font-semibold mb-1', tok.label)}>
             <Users className="h-3.5 w-3.5" aria-hidden />
-            {t('Ομαδα', 'Group')} {group.id.replace('g', '#')}
+            {t('Ομάδα', 'Group')} {group.id.replace('g', '#')}
           </div>
           <h4 className={cn('card-heading-lg font-bold mb-0.5 line-clamp-1', tok.title)}>{event.title}</h4>
-          <p className={cn('card-meta capitalize mb-1', tok.meta)}>{categoryLabel(event.category)}</p>
+          <p className={cn('card-meta mb-1', tok.meta)}>{categoryLabel(event.category)}</p>
           <div className="flex items-baseline gap-1 mt-1">
             <span className={cn('card-heading font-bold', tok.title)}>{group.members.length}</span>
             <span className={cn('card-copy font-medium', tok.meta)}>
@@ -225,7 +225,7 @@ export function EventDetailGroupCard({
             variant={spotsLeft <= 2 ? 'warning' : 'outline'}
             className={spotsLeft <= 2 ? 'font-bold animate-pulse' : ''}
           >
-            {spotsLeft === 1 ? t('1 Θέση!', '1 Spot!') : spotsLeft + t(' Θέσεις', ' Spots')}
+            {spotsLeft === 1 ? t('1 θέση!', '1 spot!') : spotsLeft + t(' θέσεις', ' spots')}
           </Badge>
 
           {groupHost && (
@@ -271,7 +271,7 @@ export function EventDetailGroupCard({
                 ) : null}
               </div>
               <span className={cn('text-xs font-bold mt-1', tok.hostLabel)}>
-                {t('Οικοδεσποτης', 'Host')}
+                {t('Οικοδεσπότης', 'Host')}
               </span>
             </div>
           )}

@@ -6,6 +6,7 @@ import { format, parseISO, startOfWeek } from 'date-fns';
 import { TabBar } from '../common/TabBar';
 import { AdminWallModeration } from './AdminWallModeration';
 import { AdminOutingsPanel } from './AdminOutingsPanel';
+import { AdminRetentionPanel } from './AdminRetentionPanel';
 import { outingMetrics } from '../../lib/outings';
 import { tierLabelEl, tierLabelEn } from '../../lib/trust';
 import type { AdminSafeguards } from '../../store';
@@ -198,8 +199,8 @@ export default function AdminDashboardPageContent() {
           { id: 'moderation', label: t('Μετριασμός', 'Moderation'), icon: Flag, count: pendingReports.length },
           { id: 'users', label: t('Χρήστες', 'Users'), icon: UsersIcon, count: suspendedUserIds.length },
           { id: 'system', label: t('Σύστημα', 'System'), icon: Settings2 },
-          { id: 'automation', label: 'Automation', icon: Wand2 },
-          { id: 'branding', label: 'Branding', icon: Palette },
+          { id: 'automation', label: t('Αυτοματισμοί', 'Automation'), icon: Wand2 },
+          { id: 'branding', label: t('Εταιρική ταυτότητα', 'Branding'), icon: Palette },
           { id: 'sso', label: 'SSO', icon: KeyRound },
         ]}
       />
@@ -239,6 +240,8 @@ export default function AdminDashboardPageContent() {
       </div>
 
       <AdminOutingsPanel section="metrics" />
+
+      <AdminRetentionPanel />
 
       <Card className={cn('p-4', a.cardSurface)}>
         <h3 className={cn('text-xs font-bold tracking-widest mb-3', a.head)}>{t('Υγεία πλατφόρμας', 'Platform Health')}</h3>

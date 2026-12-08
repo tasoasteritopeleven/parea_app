@@ -1,9 +1,10 @@
 import React, { useState, useMemo } from 'react';
-import { Bell, Calendar, MessageCircle, Users, CheckCircle2, Trash2, BellOff, PartyPopper, Shield, Star, ChevronDown } from 'lucide-react';
+import { CloudSun, Bell, Calendar, MessageCircle, Users, CheckCircle2, Trash2, BellOff, PartyPopper, Shield, Star, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../../store';
 import type { AppNotification } from '../../data/mockNotifications';
 import { useLanguage } from '../../lib/i18n';
+import { countNoun } from '../../lib/plural';
 import { cn } from '../../lib/utils';
 import { EmptyState } from '../common/EmptyState';
 import { ListViewSkeleton } from '../common/Skeleton';
@@ -18,6 +19,7 @@ import { notificationsForUser } from '../../lib/notificationsUtil';
 import { type NotificationDigestWindow } from '../../lib/notificationDigest';
 import { usePendingFeedbackEvents } from '../../hooks/useHomePendingFeedback';
 import { WallActivityPanel } from '../wall/WallActivityPanel';
+import { useWallUnreadCount } from '../../hooks/useWallUnreadCount';
 
 type TabFilter = 'all' | 'unread' | 'matches' | 'messages' | 'system';
 
@@ -31,6 +33,7 @@ const iconMap: Record<string, React.ElementType> = {
   group: PartyPopper,
   safety: Shield,
   feedback: Star,
+  conditions: CloudSun,
 };
 
 function notifMessage(notif: AppNotification, t: (el: string, en: string) => string) {
@@ -90,7 +93,7 @@ export default function NotificationsPageContent() {
       );
     else if (activeTab === 'messages') filtered = filtered.filter((n) => n.type === 'message');
     else if (activeTab === 'system')
-      filtered = filtered.filter((n) => n.type === 'system' || n.type === 'reminder' || n.type === 'safety');
+      filtered = filtered.filter((n) => n.type === 'system' || n.type === 'reminder' || n.type === 'safety' || n.type === 'conditions');
     if (pendingFeedbackIds.size === 0) return filtered;
     return filtered.slice().sort((a, b) => {
       const ap = a.type === 'feedback' && a.eventId && pendingFeedbackIds.has(a.eventId) ? 0 : 1;
@@ -100,8 +103,12 @@ export default function NotificationsPageContent() {
   }, [notifications, activeTab, pendingFeedbackIds]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
+  // The bell counts wall activity too: the page says the same number and where it comes from.
+  const wallUnread = useWallUnreadCount();
+  const totalUnread = unreadCount + wallUnread;
   const todayNotifs = visibleNotifs.filter((n) => !n.read);
   const earlierNotifs = visibleNotifs.filter((n) => n.read);
+  const [earlierLimit, setEarlierLimit] = useState(12);
 
   const setDigest = (next: NotificationDigestWindow) => {
     updateUserSettings({
@@ -134,6 +141,8 @@ export default function NotificationsPageContent() {
     // Match with a real group deep-links Our night; otherwise My plans.
     if (notif.type === 'match') return notif.groupId ? `/night/${notif.groupId}` : '/plans';
     // Event invites (and similar reminders) prefer night → event → plans.
+    // Weather, trip and new-date alerts open the event's «Πριν πας» card.
+    if (notif.type === 'conditions') return notif.eventId ? `/events/${notif.eventId}#conditions` : '/plans';
     if (notif.type === 'reminder') {
       if (notif.groupId) return `/night/${notif.groupId}`;
       if (notif.eventId) return `/events/${notif.eventId}`;
@@ -181,6 +190,7 @@ export default function NotificationsPageContent() {
       case 'achievement':
         return 'bg-purple-100 text-purple-600';
       case 'reminder':
+      case 'conditions':
         return a.isDark ? 'bg-amber-900/30 text-amber-400' : 'bg-amber-100 text-amber-600';
       case 'group':
         return a.isDark ? 'bg-cyan-900/30 text-cyan-400' : 'bg-cyan-100 text-cyan-700';
@@ -196,7 +206,7 @@ export default function NotificationsPageContent() {
   const renderNotifRow = (notif: AppNotification, isUnread: boolean) => {
     const Icon = iconMap[notif.type] || Bell;
     const isPendingFeedback =
-      notif.type === 'feedback' && Boolean(notif.eventId) && pendingFeedbackIds.has(notif.eventId);
+      notif.type === 'feedback' && Boolean(notif.eventId) && pendingFeedbackIds.has(notif.eventId as string);
     const iconColor = notif.color && isUnread ? notif.color : getIconColor(notif.type, !isUnread, notif.color);
 
     return (
@@ -279,12 +289,17 @@ export default function NotificationsPageContent() {
             {t('Ειδοποιήσεις', 'Notifications')}
           </h1>
           <p className={cn(APP_TYPO.pageSub, 'mt-1', a.sub)}>
-            {unreadCount > 0
-              ? t(`${unreadCount} μη αναγνωσμένες`, `${unreadCount} unread`)
-              : t('Τα είδες όλα!', "You're all caught up!")}
+            {totalUnread === 0
+              ? t('Τα είδες όλα!', "You're all caught up!")
+              : unreadCount > 0 && wallUnread > 0
+                ? t(
+                    `${countNoun(totalUnread, 'νέα', 'νέες')} · ${countNoun(unreadCount, 'ειδοποίηση', 'ειδοποιήσεις')} και ${wallUnread} στον τοίχο`,
+                    `${totalUnread} new · ${countNoun(unreadCount, 'notification', 'notifications')} and ${wallUnread} on the wall`,
+                  )
+                : t(countNoun(totalUnread, 'νέα', 'νέες'), `${totalUnread} new`)}
           </p>
         </div>
-        {unreadCount > 0 && (
+        {totalUnread > 0 && (
           <button
             type="button"
             onClick={handleMarkAllRead}
@@ -399,7 +414,18 @@ export default function NotificationsPageContent() {
               <h3 className={cn('text-xs font-bold tracking-wider ', a.muted)}>
                 {tu('Προηγούμενες', 'Earlier')}
               </h3>
-              {earlierNotifs.map((notif) => renderNotifRow(notif, false))}
+              {earlierNotifs.slice(0, earlierLimit).map((notif) => renderNotifRow(notif, false))}
+              {earlierNotifs.length > earlierLimit && (
+                <div className="flex justify-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setEarlierLimit((n) => n + 12)}
+                    className="min-h-8 rounded-full border border-border bg-surface-raised px-4 text-xs font-bold text-ink hover:border-border-strong"
+                  >
+                    {t(`Περισσότερες ειδοποιήσεις (${earlierNotifs.length - earlierLimit})`, `More notifications (${earlierNotifs.length - earlierLimit})`)}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

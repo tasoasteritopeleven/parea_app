@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronRight, ChevronLeft, CheckCircle2 } from 'lucide-react';
 import { useStore } from '../store';
@@ -12,6 +12,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { NakamasCast } from '../components/illustrations/NakamasCast';
 import { ONBOARDING_TYPO } from '../lib/typographyTokens';
 import { cn } from '../lib/utils';
+import { useUIStore } from '../store/uiStore';
 
 const GROUP_SIZES = [
   { id: 'tiny', gr: '2–3 άτομα', en: '2–3 people', emoji: '👥' },
@@ -41,23 +42,57 @@ const LOCATION_PREFS = [
 
 const TOTAL_STEPS = 3;
 
+const STORAGE_KEY = 'nakamas_onboarding_progress';
+
+type OnboardingProgress = {
+  step: number;
+  interests: string[];
+  schedule: string[];
+  groupSize: string;
+  activity: string;
+  location: string;
+};
+
+function readProgress(): OnboardingProgress | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<OnboardingProgress>;
+    if (typeof p.step !== 'number') return null;
+    return {
+      step: Math.min(Math.max(0, p.step), TOTAL_STEPS - 1),
+      interests: Array.isArray(p.interests) ? p.interests : [],
+      schedule: Array.isArray(p.schedule) ? p.schedule : ['weekends'],
+      groupSize: typeof p.groupSize === 'string' ? p.groupSize : 'small',
+      activity: typeof p.activity === 'string' ? p.activity : 'medium',
+      location: typeof p.location === 'string' ? p.location : 'city',
+    };
+  } catch {
+    return null;
+  }
+}
+
 export default function OnboardingClassic() {
   const { t, tu } = useLanguage();
   const navigate = useNavigate();
   const currentUser = useStore((s) => s.currentUser);
   const updateUser = useStore((s) => s.updateUser);
   const completeOnboarding = useStore((s) => s.completeOnboarding);
+  const minimalMode = useUIStore((s) => s.minimalMode);
+  const setMinimalMode = useUIStore((s) => s.setMinimalMode);
 
-  const [step, setStep] = useState(0);
+  const saved = useRef(readProgress());
+
+  const [step, setStep] = useState(saved.current?.step ?? 0);
   const [dir, setDir] = useState(1);
 
   const [selectedInterests, setSelectedInterests] = useState<string[]>(
-    currentUser?.interests ?? [],
+    saved.current?.interests.length ? saved.current.interests : currentUser?.interests ?? [],
   );
-  const [selectedSchedule, setSelectedSchedule] = useState<string[]>(['weekends']);
-  const [selectedGroupSize, setSelectedGroupSize] = useState<string>('small');
-  const [selectedActivity, setSelectedActivity] = useState<string>('medium');
-  const [selectedLocation, setSelectedLocation] = useState<string>('city');
+  const [selectedSchedule, setSelectedSchedule] = useState<string[]>(saved.current?.schedule ?? ['weekends']);
+  const [selectedGroupSize, setSelectedGroupSize] = useState<string>(saved.current?.groupSize ?? 'small');
+  const [selectedActivity, setSelectedActivity] = useState<string>(saved.current?.activity ?? 'medium');
+  const [selectedLocation, setSelectedLocation] = useState<string>(saved.current?.location ?? 'city');
   const [bio, setBio] = useState(currentUser?.bio ?? '');
   const [name, setName] = useState(currentUser?.name ?? '');
 
@@ -88,6 +123,7 @@ export default function OnboardingClassic() {
       });
     }
     completeOnboarding();
+    try { localStorage.removeItem(STORAGE_KEY); } catch { /* private mode */ }
     markOnboardingWelcomeSession();
     navigate(
       buildPostOnboardingHomePath({
@@ -99,8 +135,25 @@ export default function OnboardingClassic() {
 
   const handleSkip = () => {
     completeOnboarding();
+    try { localStorage.removeItem(STORAGE_KEY); } catch { /* private mode */ }
     navigate('/');
   };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          step,
+          interests: selectedInterests,
+          schedule: selectedSchedule,
+          groupSize: selectedGroupSize,
+          activity: selectedActivity,
+          location: selectedLocation,
+        } satisfies OnboardingProgress),
+      );
+    } catch { /* private mode */ }
+  }, [step, selectedInterests, selectedSchedule, selectedGroupSize, selectedActivity, selectedLocation]);
 
 
   // Three short steps; group size and activity level stay one tap away as optional extras.
@@ -361,6 +414,53 @@ export default function OnboardingClassic() {
                     {bio.length}/160 {t('χαρακτήρες', 'characters')}
                   </p>
                 </div>
+                {/* View density preference — Day 1 clarity without losing any features */}
+                <div className="space-y-2 pt-1">
+                  <p className="text-2xs font-bold text-gray-500 tracking-widest">
+                    {tu('Τρόπος προβολής', 'View preference')}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup" aria-label={t('Τρόπος προβολής', 'View preference')}>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={minimalMode}
+                      onClick={() => setMinimalMode(true)}
+                      className={cn(
+                        'rounded-xl border px-3 py-2.5 text-left transition-all',
+                        minimalMode
+                          ? 'bg-ink text-white border-ink'
+                          : 'bg-white dark:bg-surface-raised border-gray-200 dark:border-border text-gray-700 dark:text-gray-200 hover:border-gray-300',
+                      )}
+                    >
+                      <p className={ONBOARDING_TYPO.optionTitle}>
+                        {t('Ήρεμη (Απλή)', 'Calm (Simple)')}
+                      </p>
+                      <p className={cn(ONBOARDING_TYPO.optionBody, 'mt-0.5', minimalMode ? 'text-gray-300' : 'text-gray-500')}>
+                        {t('Καθαρή εστίαση χωρίς διάσπαση', 'Clean focus, zero clutter')}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={!minimalMode}
+                      onClick={() => setMinimalMode(false)}
+                      className={cn(
+                        'rounded-xl border px-3 py-2.5 text-left transition-all',
+                        !minimalMode
+                          ? 'bg-ink text-white border-ink'
+                          : 'bg-white dark:bg-surface-raised border-gray-200 dark:border-border text-gray-700 dark:text-gray-200 hover:border-gray-300',
+                      )}
+                    >
+                      <p className={ONBOARDING_TYPO.optionTitle}>
+                        {t('Πλήρης (Αναλυτική)', 'Full (Detailed)')}
+                      </p>
+                      <p className={cn(ONBOARDING_TYPO.optionBody, 'mt-0.5', !minimalMode ? 'text-gray-300' : 'text-gray-500')}>
+                        {t('Όλα τα εργαλεία ανοιχτά μαζί', 'All panels open at once')}
+                      </p>
+                    </button>
+                  </div>
+                </div>
+
                 {/* Summary */}
                 <div className="bg-gray-50 dark:bg-white/5 rounded-2xl p-3 space-y-1.5 border border-gray-100 dark:border-border">
                   <p className="text-xs font-bold text-gray-400 tracking-widest">

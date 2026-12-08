@@ -69,6 +69,7 @@ export interface EventDetailActionBarProps {
   onDownloadIcs: () => void;
   calendarAvailability?: EventCalendarAvailability;
   className?: string;
+  minimal?: boolean;
 }
 
 export function EventDetailActionBar({
@@ -84,12 +85,15 @@ export function EventDetailActionBar({
   calendarAvailability,
   className,
   darkSurface = false,
+  minimal = false,
 }: EventDetailActionBarProps) {
   const { t } = useLanguage();
   const a = (darkSurface ? ACCENT_DARK : ACCENT_LIGHT)[accent];
   const calendarOk = calendarAvailability?.ok !== false;
 
-  const btn = 'flex items-center gap-2 text-2xs font-bold tracking-wider transition-colors px-3 py-1.5 rounded-full';
+  const btn = minimal
+    ? 'flex items-center gap-1.5 text-xs font-medium transition-colors px-3 py-1.5 min-h-9 rounded-full border border-border bg-surface-raised text-ink hover:bg-ink/[0.04]'
+    : 'flex items-center gap-2 text-2xs font-bold tracking-wider transition-colors px-3 py-1.5 rounded-full';
   const item = 'w-full flex items-center gap-2 text-left text-2xs font-bold tracking-wider px-3 py-2 rounded-lg transition-colors hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-50 disabled:cursor-not-allowed';
 
   // Five equal buttons became three: save, share (link + QR), calendar (Google + .ics).
@@ -97,12 +101,12 @@ export function EventDetailActionBar({
     <div className={cn('flex flex-col items-end gap-1', className)}>
     <div className="flex gap-2 flex-wrap justify-end">
       {/* Phones save from the sticky bar at the bottom; one Save per screen. */}
-      <button type="button" onClick={onSave} className={cn(btn, 'hidden md:flex', isSaved ? a.saved : a.neutral)}>
+      <button type="button" onClick={onSave} className={cn(btn, 'hidden md:flex', !minimal && (isSaved ? a.saved : a.neutral), minimal && isSaved && 'border-accent bg-accent-soft text-accent-strong')}>
         <Bookmark className={cn('h-3.5 w-3.5', isSaved && 'fill-current')} />
         {isSaved ? t('Αποθηκεύτηκε', 'Saved') : t('Αποθήκευση', 'Save')}
       </button>
       <ActionMenu
-        triggerClassName={cn(btn, a.action)}
+        triggerClassName={cn(btn, !minimal && a.action)}
         icon={<Share className="h-3.5 w-3.5" aria-hidden />}
         label={isCopied ? t('Αντιγράφηκε!', 'Link Copied!') : t('Κοινοποίηση', 'Share Event')}
         darkSurface={darkSurface}
@@ -127,7 +131,7 @@ export function EventDetailActionBar({
         )}
       </ActionMenu>
       <ActionMenu
-        triggerClassName={cn(btn, a.action)}
+        triggerClassName={cn(btn, !minimal && a.action)}
         icon={<Calendar className="h-3.5 w-3.5" aria-hidden />}
         label={t('Ημερολόγιο', 'Calendar')}
         darkSurface={darkSurface}

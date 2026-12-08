@@ -15,6 +15,8 @@ import type { ActionArgs, ActionResult, ActionRuntime, AiLang, PlannedCall } fro
 import { isPlatformAdmin } from '../lib/roles';
 import { useAiAuditStore, type AiAuditStatus } from '../store/aiAuditStore';
 import { bindCopilotNavigation, getCopilotNavigation } from './navigationRef';
+import { encodeSmartRefToken, formatSmartRefContextForAi } from '../lib/smartLinks';
+import type { ChatSmartRef } from '../types/chat';
 
 export { bindCopilotNavigation };
 
@@ -87,16 +89,20 @@ function argsSummary(result: ActionResult): Record<string, unknown> {
  * Executes (or queues for confirmation) one planned call and records it in the
  * conversation. Returns a structured payload suitable for a model functionResponse.
  */
-async function executeCall(callIn: PlannedCall, lang: AiLang, engine: CopilotEngine): Promise<Record<string, unknown>> {
+async function executeCall(
+  callIn: PlannedCall,
+  lang: AiLang,
+  engine: CopilotEngine,
+): Promise<{ payload: Record<string, unknown>; smartRefs?: ChatSmartRef[] }> {
   if (callIn.name === UNDO_CALL) {
     const done = undoLast(lang, engine);
-    return { ok: done };
+    return { payload: { ok: done } };
   }
   const action = getAction(callIn.name);
   if (!action || (action.adminOnly && !isAdmin())) {
     audit(callIn.name.slice(0, 64), action?.risk ?? 'unknown', 'denied', engine, callIn.args);
     sayBoth('Δεν μπορώ να κάνω αυτή την ενέργεια.', "I can't perform that action.", lang, engine, { error: true });
-    return { ok: false, error: 'unknown_or_forbidden_action' };
+    return { payload: { ok: false, error: 'unknown_or_forbidden_action' } };
   }
   const rt = runtime(lang);
   if (action.risk !== 'safe') {
@@ -108,7 +114,7 @@ async function executeCall(callIn: PlannedCall, lang: AiLang, engine: CopilotEng
       engine,
       { confirm: true, action: { name: action.name, args: callIn.args, risk: action.risk, status: 'pending', previewEl: preview.el, previewEn: preview.en } },
     );
-    return { ok: true, status: 'awaiting_user_confirmation', preview: preview.en };
+    return { payload: { ok: true, status: 'awaiting_user_confirmation', preview: preview.en } };
   }
   let result: ActionResult;
   try {
@@ -118,15 +124,16 @@ async function executeCall(callIn: PlannedCall, lang: AiLang, engine: CopilotEng
   }
   const id = sayBoth(result.el, result.en, lang, engine, {
     eventIds: result.eventIds,
+    smartRefs: result.smartRefs,
     link: result.link,
     error: !result.ok,
-    compact: engine === 'gemini' && !result.eventIds?.length && !result.el.includes('\n'),
+    compact: engine === 'gemini' && !result.eventIds?.length && !result.smartRefs?.length && !result.el.includes('\n'),
     action: { name: action.name, args: callIn.args, risk: action.risk, status: result.ok ? 'done' : 'failed' },
   });
   applyResult(id, result);
   if (result.ok) invalidateAfterAction(action.name);
   audit(action.name, action.risk, result.ok ? 'done' : 'failed', engine, callIn.args, id);
-  return argsSummary(result);
+  return { payload: argsSummary(result), smartRefs: result.smartRefs };
 }
 
 /* ───────────── public API used by the UI ───────────── */
@@ -145,7 +152,12 @@ export async function confirmAction(messageId: string): Promise<void> {
     result = { ok: false, el: 'Κάτι πήγε στραβά.', en: 'Something went wrong.' };
   }
   if (!result.ok) store().updateAction(messageId, { status: 'failed' });
-  const id = sayBoth(result.el, result.en, lang, msg.engine ?? 'local', { eventIds: result.eventIds, link: result.link, error: !result.ok });
+  const id = sayBoth(result.el, result.en, lang, msg.engine ?? 'local', {
+    eventIds: result.eventIds,
+    smartRefs: result.smartRefs,
+    link: result.link,
+    error: !result.ok,
+  });
   applyResult(id, result);
   if (result.ok) invalidateAfterAction(action.name);
   audit(action.name, action.risk, result.ok ? 'done' : 'failed', msg.engine ?? 'local', msg.action.args, id);
@@ -185,14 +197,18 @@ function undoLast(lang: AiLang, engine: CopilotEngine): boolean {
 
 /* ───────────── engines ───────────── */
 
-async function runLocal(text: string, lang: AiLang): Promise<void> {
+async function runLocal(text: string, lang: AiLang, attachedRefs?: ChatSmartRef[]): Promise<void> {
   const s = useStore.getState();
+  const nav = getCopilotNavigation();
+  const currentEventId = nav.pathname.match(/^\/events\/([^/]+)/)?.[1];
   const plan = planLocal(text, {
     lang,
     isAdmin: isAdmin(),
     areas: [...new Set(s.events.map((e) => e.locationArea))],
     userNames: s.users.map((u) => u.name),
     lastEventIds: store().lastEventIds,
+    currentEventId,
+    attachedRefs,
   });
   if (plan.reply) sayBoth(plan.reply.el, plan.reply.en, lang, 'local');
   for (const c of plan.calls) {
@@ -217,22 +233,45 @@ function historyContents(lang: AiLang): GeminiContent[] {
   return out;
 }
 
-async function runGemini(text: string, lang: AiLang): Promise<void> {
+async function runGemini(text: string, lang: AiLang, attachedRefs?: ChatSmartRef[]): Promise<void> {
+  const s = useStore.getState();
   const system = buildSystemInstruction(
     buildContextSnapshot({ pathname: getCopilotNavigation().pathname, lastEventIds: store().lastEventIds }),
   );
   const tools = toFunctionDeclarations();
-  const contents: GeminiContent[] = [...historyContents(lang), { role: 'user', parts: [{ text }] }];
+  const refContext = attachedRefs?.length
+    ? formatSmartRefContextForAi({
+        refs: attachedRefs,
+        events: s.events,
+        groups: s.groups,
+        users: s.users,
+        selfUser: s.currentUser,
+        origin: null,
+        isGreek: lang === 'el',
+      })
+    : '';
+  const modelPrompt = refContext ? `${text}\n\n${refContext}` : text;
+  const contents: GeminiContent[] = [...historyContents(lang), { role: 'user', parts: [{ text: modelPrompt }] }];
+  let emittedRefs = false;
   for (let round = 0; round < 4; round += 1) {
     const res = await callCopilotModel({ system, contents, tools });
     if (res.functionCalls.length === 0) {
-      if (res.text) store().append({ role: 'assistant', text: res.text, lang, engine: 'gemini' });
+      if (res.text) {
+        store().append({
+          role: 'assistant',
+          text: res.text,
+          lang,
+          engine: 'gemini',
+          ...(attachedRefs?.length && !emittedRefs ? { smartRefs: attachedRefs } : {}),
+        });
+      }
       return;
     }
     const responses: GeminiPart[] = [];
     for (const fc of res.functionCalls) {
-      const payload = await executeCall({ name: fc.name, args: (fc.args ?? {}) as ActionArgs }, lang, 'gemini');
-      responses.push({ functionResponse: { ...(fc.id ? { id: fc.id } : {}), name: fc.name, response: payload } });
+      const exec = await executeCall({ name: fc.name, args: (fc.args ?? {}) as ActionArgs }, lang, 'gemini');
+      if (exec.smartRefs?.length) emittedRefs = true;
+      responses.push({ functionResponse: { ...(fc.id ? { id: fc.id } : {}), name: fc.name, response: exec.payload } });
     }
     contents.push(res.content ?? { role: 'model', parts: res.functionCalls.map((fc) => ({ functionCall: fc })) });
     contents.push({ role: 'user', parts: responses });
@@ -240,19 +279,29 @@ async function runGemini(text: string, lang: AiLang): Promise<void> {
 }
 
 /** Main entry: user sends a message to the copilot. */
-export async function sendToCopilot(rawText: string): Promise<void> {
-  const text = rawText.trim();
-  if (!text || store().busy) return;
+export async function sendToCopilot(rawText: string, options?: { smartRefs?: ChatSmartRef[] }): Promise<void> {
+  const attachedRefs = options?.smartRefs?.length ? options.smartRefs : undefined;
+  const trimmed = rawText.trim();
   const uiLang = useLanguageStore.getState().language;
+  const isGreek = uiLang === 'el';
+  const text =
+    trimmed ||
+    (attachedRefs ? attachedRefs.map((r) => encodeSmartRefToken(r, isGreek)).join(' ') : '');
+  if (!text || store().busy) return;
   const lang = detectLanguage(text, uiLang);
-  store().append({ role: 'user', text, lang });
+  store().append({
+    role: 'user',
+    text,
+    lang,
+    ...(attachedRefs ? { smartRefs: attachedRefs } : {}),
+  });
   store().setBusy(true);
   try {
     const status = await getEngineStatus();
     store().setEngine(status.available ? 'gemini' : 'local', status.model);
     if (status.available) {
       try {
-        await runGemini(text, lang);
+        await runGemini(text, lang, attachedRefs);
         return;
       } catch {
         markEngineUnavailable();
@@ -266,7 +315,7 @@ export async function sendToCopilot(rawText: string): Promise<void> {
         );
       }
     }
-    await runLocal(text, lang);
+    await runLocal(text, lang, attachedRefs);
   } finally {
     store().setBusy(false);
   }

@@ -35,8 +35,14 @@ import { cn } from '../../lib/utils';
 import { useLanguage } from '../../lib/i18n';
 import { trackEvent } from '../../lib/analytics';
 import { useStore } from '../../store';
+import { useChatStore } from '../../store/chatStore';
+import { profilePathFor } from '../../lib/profileLinks';
 import { useOverlayBehavior } from '../../hooks/useOverlayBehavior';
 import { isOrganizerUser, isPlatformAdmin } from '../../lib/roles';
+import { canOpenConversation } from '../../lib/chatPermissions';
+import { useFittedOpenConversation } from '../../hooks/useFittedOpenConversation';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+import type { ConversationType } from '../../types/chat';
 
 type PaletteMode = 'mixed' | 'pages' | 'actions';
 
@@ -46,6 +52,9 @@ interface CommandItem {
   labelEn: string;
   icon: React.ElementType;
   path?: string;
+  conversationId?: string;
+  conversationType?: ConversationType;
+  groupId?: string;
   /** Free-text prompt for Nakamas AI (action mode). */
   promptEl?: string;
   promptEn?: string;
@@ -63,8 +72,12 @@ function detectMode(raw: string): { mode: PaletteMode; q: string } {
   return { mode: 'mixed', q: raw.trim() };
 }
 
-export function CommandPalette() {
-  const [open, setOpen] = useState(false);
+/** Mounted by CommandPaletteHost on the first Ctrl/⌘+K, already open. */
+export function CommandPalette({ defaultOpen = false }: { defaultOpen?: boolean } = {}) {
+  const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => {
+    if (defaultOpen) trackEvent({ name: 'command_palette_open' });
+  }, [defaultOpen]);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -72,6 +85,11 @@ export function CommandPalette() {
   const navigate = useNavigate();
   const { t, language } = useLanguage();
   const currentUser = useStore((s) => s.currentUser);
+  const groups = useStore((s) => s.groups);
+  const companyJoinRequests = useStore((s) => s.companyJoinRequests);
+  const blockedUserIds = useStore((s) => s.blockedUserIds);
+  const openConversation = useFittedOpenConversation();
+  const isDesktop = useMediaQuery('(min-width: 768px)');
   const closePalette = useCallback(() => {
     setOpen(false);
     setQuery('');
@@ -81,6 +99,59 @@ export function CommandPalette() {
   const isAdmin = isPlatformAdmin(currentUser);
   const isOrganizer = isOrganizerUser(currentUser);
   const { mode, q } = detectMode(query);
+
+  const events = useStore((s) => s.events);
+  const people = useStore((s) => s.users);
+  const conversations = useChatStore((s) => s.conversations);
+
+  /** Unified data search: events, people and conversations beside pages. */
+  const dataItems: CommandItem[] = useMemo(() => {
+    const items: CommandItem[] = [];
+    for (const e of events.slice(0, 40)) {
+      items.push({
+        id: `ev-${e.id}`,
+        labelEl: e.title,
+        labelEn: e.title,
+        icon: Calendar,
+        path: `/events/${e.id}`,
+        sectionEl: 'Εκδηλώσεις',
+        sectionEn: 'Events',
+        keywords: [e.category ?? '', e.locationArea ?? ''],
+        kind: 'page',
+      });
+    }
+    for (const u of people.slice(0, 30)) {
+      items.push({
+        id: `user-${u.id}`,
+        labelEl: u.name,
+        labelEn: u.name,
+        icon: User,
+        path: profilePathFor(u),
+        sectionEl: 'Άτομα',
+        sectionEn: 'People',
+        kind: 'page',
+      });
+    }
+    const readableChats = conversations.filter((c) =>
+      canOpenConversation(currentUser, c, { groups, companyJoinRequests, blockedUserIds }).canRead,
+    );
+    for (const c of readableChats.slice(0, 30)) {
+      items.push({
+        id: `conv-${c.id}`,
+        labelEl: c.title,
+        labelEn: c.title,
+        icon: MessageSquare,
+        conversationId: c.id,
+        conversationType: c.type,
+        groupId: c.groupId,
+        path: c.groupId ? `/chat/${c.groupId}` : undefined,
+        sectionEl: 'Συνομιλίες',
+        sectionEn: 'Conversations',
+        kind: 'page',
+      });
+    }
+    return items;
+  }, [events, people, conversations, currentUser, groups, companyJoinRequests, blockedUserIds]);
 
   const pageItems: CommandItem[] = useMemo(
     () =>
@@ -245,25 +316,45 @@ export function CommandPalette() {
   const visible = useMemo(() => {
     if (!q) return pool;
     const needle = q.toLowerCase();
-    return pool.filter(
+    const matched = (mode === 'mixed' ? [...pool, ...dataItems] : pool).filter(
       (c) =>
         c.labelEl.toLowerCase().includes(needle) ||
         c.labelEn.toLowerCase().includes(needle) ||
         c.keywords?.some((k) => k.includes(needle)) ||
         (c.path && c.path.includes(needle)),
     );
-  }, [pool, q]);
+    return matched.slice(0, 24);
+  }, [pool, dataItems, q, mode]);
 
   const runItem = useCallback(
     (item: CommandItem) => {
       if (item.path === '#ai') openCopilot();
       else if (item.kind === 'action' && (item.promptEl || item.promptEn)) {
         openCopilot(language === 'el' ? item.promptEl : item.promptEn);
+      } else if (item.conversationId) {
+        const conv = conversations.find((c) => c.id === item.conversationId);
+        const perm = conv
+          ? canOpenConversation(currentUser, conv, {
+              groups,
+              companyJoinRequests,
+              blockedUserIds,
+            })
+          : null;
+        if (conv && perm?.canRead) {
+          const liveGroup = Boolean(conv.groupId && groups.some((g) => g.id === conv.groupId));
+          const frozen =
+            conv.status === 'frozen' || conv.status === 'reported' || conv.status === 'expired';
+          if (conv.type === 'event_group' && conv.groupId && !isDesktop && liveGroup && !frozen) {
+            navigate(`/chat/${conv.groupId}`);
+          } else {
+            openConversation(item.conversationId);
+          }
+        }
       } else if (item.path) navigate(item.path);
       setOpen(false);
       setQuery('');
     },
-    [navigate, language],
+    [navigate, language, openConversation, isDesktop, conversations, groups, currentUser, companyJoinRequests, blockedUserIds],
   );
 
   /** Free-text that is not a page → Ask AI (mixed mode). */

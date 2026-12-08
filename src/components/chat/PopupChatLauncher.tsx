@@ -7,6 +7,8 @@ import { cn } from '../../lib/utils';
 import { CHAT_HAT_FAB, chatHatById } from '../../lib/chatHatStyles';
 import { useUIStore } from '../../store/uiStore';
 import { useDraggableChatHat } from '../../hooks/useDraggableChatHat';
+import { useHideOnScrollDown } from '../../hooks/useHideOnScrollDown';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 
 export function PopupChatLauncher({
   onClick,
@@ -34,6 +36,10 @@ export function PopupChatLauncher({
     () => conversations.reduce((n, c) => n + (c.status === 'archived' ? 0 : c.unreadCount), 0),
     [conversations],
   );
+  // Phones: the hat steps aside while the page scrolls down, like the Find company pill.
+  const isPhone = useMediaQuery('(max-width: 767px)');
+  const scrolledDown = useHideOnScrollDown(pathname);
+  const scrolledAway = isPhone && scrolledDown && !drag.dragging;
   const hideOnPhones =
     Boolean(matchPath('/events/:eventId/join', pathname)) ||
     Boolean(matchPath('/history/feedback/:eventId', pathname));
@@ -58,6 +64,8 @@ export function PopupChatLauncher({
       aria-expanded={inboxOpen}
       title={t('Σύρε για μετακίνηση · πάτησε για συνομιλίες', 'Drag to move · tap to open chats')}
       data-chat-hat-launcher=""
+      aria-hidden={scrolledAway || undefined}
+      inert={scrolledAway || undefined}
       data-placed={drag.placed ? '1' : undefined}
       style={
         drag.placed
@@ -74,6 +82,8 @@ export function PopupChatLauncher({
         drag.placed ? 'right-auto bottom-auto' : dockRight ? 'copilot-shift' : 'right-3 md:right-6 copilot-shift',
         raise && 'z-modal-high',
         hideOnPhones && 'max-md:hidden',
+        'transition-[opacity,transform] duration-200 motion-reduce:transition-none',
+        scrolledAway && 'pointer-events-none translate-y-6 opacity-0',
         className,
       )}
     >

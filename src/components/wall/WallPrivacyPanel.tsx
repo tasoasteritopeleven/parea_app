@@ -237,7 +237,7 @@ export function WallPrivacyPanel({ showProfileRow = true }: { showProfileRow?: b
             ? t('Καμία δημοσίευσή σου δεν είναι ορατή πέρα από τους Nakamas σου.', 'None of your posts is visible beyond your Nakamas.')
             : t(
                 widePosts === 1
-                  ? "1 δημοσίευσή σου είναι ορατή πέρα από τους Nakamas σου. Κάν' την μόνο για Nakamas με ένα κλικ."
+                  ? "1 δημοσίευσή σου είναι ορατή πέρα από τους Nakamas σου. Κάν' τη μόνο για Nakamas με ένα κλικ."
                   : `${widePosts} δημοσιεύσεις σου είναι ορατές πέρα από τους Nakamas σου. Κάν' τες μόνο για Nakamas με ένα κλικ.`,
                 widePosts === 1
                   ? '1 of your posts is visible beyond your Nakamas. Make it Nakamas-only in one tap.'

@@ -6,9 +6,9 @@ const directive = (csp: string, name: string) => csp.split('; ').find((d) => d.s
 describe('Content-Security-Policy', () => {
   it('locks scripts, objects, framing and base to known sources', () => {
     const csp = buildCsp({});
-    expect(directive(csp, 'script-src')).toBe("script-src 'self' https://accounts.google.com https://apis.google.com https://www.gstatic.com");
+    expect(directive(csp, 'script-src')).toBe("script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com https://apis.google.com https://www.gstatic.com");
     expect(directive(csp, 'script-src')).not.toContain('unsafe-inline');
-    expect(directive(csp, 'script-src')).not.toContain('unsafe-eval');
+    expect(directive(csp, 'script-src')).not.toContain("'unsafe-eval'"); // JS eval stays off; only WebAssembly may compile
     expect(csp).toContain("object-src 'none'");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("base-uri 'self'");

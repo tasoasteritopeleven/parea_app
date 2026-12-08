@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useStore } from './index';
+import { applyAuthoritativeGroupMembers, shouldApplyHoldRoster, venueSecretsForHold } from './outingsSlice';
+import { membersToEnrollOnCreate } from '../services/chatRoomsApi';
+import { parseRosterConflict } from '../services/ticketHoldsApi';
 import { currentCheckInCode, checkInPayload } from '../lib/checkIn';
 import { isLiveCatalogEvent } from '../lib/eventDisplay';
+import { decodeCardFragment, inviteReplyUrl } from '../lib/inviteCard';
 
 function reset() {
   useStore.getState().enterDemoMode();
@@ -114,14 +118,87 @@ describe('outings in the store (Φ27)', () => {
     expect(useStore.getState().currentUser!.reliabilityScore).toBe(Math.min(100, score + 8));
   });
 
-  it('group tickets: each member pays their share, then tickets are issued', () => {
+  it('group tickets: each member pays their share, then tickets are issued', async () => {
     const s = useStore.getState();
     expect(s.reserveGroupTickets('g-nn1')).toBe(true);
     const r = useStore.getState().groups.find((g) => g.id === 'g-nn1')!.tickets!;
     expect(r.unitPrice).toBeCloseTo(10.2);
     expect(Object.keys(r.payments)).toHaveLength(4);
-    useStore.getState().payTicketShare('g-nn1');
+    await expect(useStore.getState().payTicketShare('g-nn1')).resolves.toBe(true);
     expect(useStore.getState().groups.find((g) => g.id === 'g-nn1')!.tickets!.payments.u1).toBe('paid');
+  });
+
+  it('parses a roster-mismatch hold response so the host can confirm again', () => {
+    expect(parseRosterConflict(409, { error: 'Roster mismatch', seats: 3, members: ['u1', 'u2', 'u3'] })).toEqual({
+      seats: 3,
+      members: ['u1', 'u2', 'u3'],
+    });
+    expect(parseRosterConflict(201, { error: 'Roster mismatch', seats: 3, members: ['u1'] })).toBeNull();
+    expect(parseRosterConflict(409, { error: 'Hold already open' })).toBeNull();
+  });
+
+  it('enrolls accepted members only when the chat room is new', () => {
+    expect(membersToEnrollOnCreate(true, 'host', ['host', 'guest'])).toEqual(['guest']);
+    expect(membersToEnrollOnCreate(false, 'host', ['host', 'guest', 'stale'])).toEqual([]);
+  });
+
+  it('does not collapse a newly created outing to a one-member hold roster', () => {
+    expect(shouldApplyHoldRoster(['u1', 'u2'], ['u1'])).toBe(false);
+    expect(shouldApplyHoldRoster(['host', 'guest'], ['host'], { roomExisted: false, hostId: 'host' })).toBe(false);
+    expect(shouldApplyHoldRoster(['u1', 'u2'], ['u1', 'u2', 'u3'])).toBe(true);
+    expect(shouldApplyHoldRoster(['u1'], ['u1'])).toBe(true);
+  });
+
+  it('applies a verified one-person roster after the last guest leaves', () => {
+    // Wine-and-painting (g-nn2): u2 hosts, u4 leaves on another device.
+    expect(shouldApplyHoldRoster(['u2', 'u4'], ['u2'], { roomExisted: true, hostId: 'u2' })).toBe(true);
+    const next = applyAuthoritativeGroupMembers(
+      [{ id: 'g-nn2', members: ['u2', 'u4'] }],
+      'g-nn2',
+      ['u2'],
+    );
+    expect(next[0].members).toEqual(['u2']);
+    expect(shouldApplyHoldRoster(['u2', 'u4'], ['u4'], { roomExisted: true, hostId: 'u2' })).toBe(false);
+  });
+
+  it('updates the displayed seat count from the server roster without creating a hold', () => {
+    const before = useStore.getState().groups.find((g) => g.id === 'g-nn1')!;
+    expect(before.members.length).toBeGreaterThan(2);
+    expect(before.tickets).toBeUndefined();
+    const next = applyAuthoritativeGroupMembers(useStore.getState().groups, 'g-nn1', ['u1', 'u2']);
+    const g = next.find((x) => x.id === 'g-nn1')!;
+    expect(g.members).toEqual(['u1', 'u2']);
+    expect(g.tickets).toBeUndefined();
+    expect(g.members.length).toBe(2);
+  });
+
+  it('does not reuse venue keys from a replaced hold', () => {
+    const previous = {
+      id: 'hold_old',
+      provider: 'venue',
+      status: 'cancelled' as const,
+      unitPrice: 10,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      payments: { u1: 'pending' as const },
+      venue: { holdId: 'hold_aaaaaaaaaaaaaaaaaaaaaaaa', hostKey: 'host-secret', venueKey: 'venue-secret' },
+    };
+    expect(venueSecretsForHold(previous, 'hold_bbbbbbbbbbbbbbbbbbbbbbbb')).toEqual({});
+    expect(
+      venueSecretsForHold(
+        { ...previous, id: 'hold_bbbbbbbbbbbbbbbbbbbbbbbb' },
+        'hold_bbbbbbbbbbbbbbbbbbbbbbbb',
+      ),
+    ).toEqual({});
+    expect(venueSecretsForHold(previous, 'hold_aaaaaaaaaaaaaaaaaaaaaaaa')).toEqual({
+      hostKey: 'host-secret',
+      venueKey: 'venue-secret',
+    });
+  });
+
+  it('cancels a demo hold only after the host confirms locally', async () => {
+    expect(useStore.getState().reserveGroupTickets('g-nn1')).toBe(true);
+    expect(await useStore.getState().cancelGroupTickets('g-nn1')).toBe(true);
+    expect(useStore.getState().groups.find((g) => g.id === 'g-nn1')!.tickets!.status).toBe('cancelled');
   });
 
   it('creates a small outing with the same trust rules', () => {
@@ -161,6 +238,35 @@ describe('outings in the store (Φ27)', () => {
   });
 });
 
+describe('invites without a server: the reply link (Φ29)', () => {
+  beforeEach(reset);
+
+  it('counts a reply link on the inviting device only, with the right token, once per name', async () => {
+    const s = useStore.getState();
+    const id = s.createPlanInvite('g-nn1')!;
+    await useStore.getState().syncPlanInvite(id); // no API in unit tests: keys stay local
+    const invite = useStore.getState().planInvites.find((i) => i.id === id)!;
+    expect(invite.replyToken).toMatch(/^[a-f0-9]{16}$/);
+    const link = useStore.getState().planInviteLink(id, 'https://x');
+    expect(decodeCardFragment(new URL(link).hash)?.card.eventId).toBe(invite.eventId);
+
+    const reply = (name: string, status: 'going' | 'maybe' | 'no', token = invite.replyToken!) =>
+      new URL(inviteReplyUrl('https://x', id, { name, status, at: new Date().toISOString() }, token)).hash;
+    const before = invite.responses.length; // the seed invite already has two answers
+    expect(useStore.getState().receiveInviteReply(id, reply('Μαρίνα', 'maybe')).result).toBe('recorded');
+    expect(useStore.getState().receiveInviteReply(id, reply('μαρίνα', 'going')).result).toBe('updated');
+    const answers = useStore.getState().planInvites.find((i) => i.id === id)!.responses;
+    expect(answers).toHaveLength(before + 1);
+    expect(answers.find((r) => r.name === 'μαρίνα' || r.name === 'Μαρίνα')?.status).toBe('going');
+    // A forged token, or garbage, changes nothing.
+    expect(useStore.getState().receiveInviteReply(id, reply('Εύα', 'going', 'ffffffffffffffff')).result).toBe('invalid');
+    expect(useStore.getState().receiveInviteReply(id, '#a=@@').result).toBe('invalid');
+    // Another device (no such invite) is told where to open it.
+    expect(useStore.getState().receiveInviteReply('inv_elsewhere', reply('Εύα', 'going')).result).toBe('not_here');
+    expect(useStore.getState().planInvites.find((i) => i.id === id)!.responses).toHaveLength(before + 1);
+  });
+});
+
 describe('«Ξανά μαζί» — mutual only (Φ28)', () => {
   beforeEach(reset);
 
@@ -171,11 +277,12 @@ describe('«Ξανά μαζί» — mutual only (Φ28)', () => {
     expect(useStore.getState().seeAgainCandidates('e4').map((u) => u.id)).not.toContain('u3');
   });
 
-  it('reveals only mutual marks; a mutual stranger becomes a Nakama and the pending request settles', () => {
+  it('reveals only mutual marks; a mutual stranger becomes a Nakama and the pending request settles', async () => {
     const before = useStore.getState().notifications.length;
-    const res = useStore.getState().pickSeeAgain('e4', ['u4', 'u3', 'not-there']);
+    const res = await useStore.getState().pickSeeAgain('e4', ['u4', 'u3', 'not-there']);
     // Elena marked Alex too (seed); Nikos did not — and is never told.
-    expect(res).toEqual({ mutual: ['u4'], connected: ['u4'] });
+    // No API in unit tests: the demo matches on this device, and says so.
+    expect(res).toEqual({ mutual: ['u4'], connected: ['u4'], where: 'device' });
     const st = useStore.getState();
     expect(st.users.find((u) => u.id === 'u1')!.connections).toContain('u4');
     expect(st.users.find((u) => u.id === 'u4')!.connections).toContain('u1');
@@ -184,14 +291,29 @@ describe('«Ξανά μαζί» — mutual only (Φ28)', () => {
     expect(st.mySeeAgainPicks('e4').sort()).toEqual(['u3', 'u4']);
     expect(st.notifications.length).toBe(before + 1);
     // Saving again does not announce the same match twice.
-    useStore.getState().pickSeeAgain('e4', ['u4']);
+    await useStore.getState().pickSeeAgain('e4', ['u4']);
     expect(useStore.getState().notifications.length).toBe(before + 1);
     expect(useStore.getState().mySeeAgainPicks('e4')).toEqual(['u4']);
   });
 
-  it('a mutual mark between people already connected is a nudge, not a new connection', () => {
-    const res = useStore.getState().pickSeeAgain('e5', ['u2']);
-    expect(res).toEqual({ mutual: ['u2'], connected: [] });
+  it('a mutual mark between people already connected is a nudge, not a new connection', async () => {
+    const res = await useStore.getState().pickSeeAgain('e5', ['u2']);
+    expect(res).toEqual({ mutual: ['u2'], connected: [], where: 'device' });
+  });
+
+  it('applies server matches once: connects strangers, ignores blocked people and repeats', () => {
+    const before = useStore.getState().notifications.length;
+    const at = new Date().toISOString();
+    const first = useStore.getState().applySeeAgainMatches([{ eventId: 'e4', userId: 'u4', at }]);
+    expect(first).toEqual(['u4']);
+    expect(useStore.getState().currentUser!.connections).toContain('u4');
+    // The same match again (next poll) is silent.
+    expect(useStore.getState().applySeeAgainMatches([{ eventId: 'e4', userId: 'u4', at }])).toEqual([]);
+    expect(useStore.getState().notifications.length).toBe(before + 1);
+    // Someone I blocked never surfaces, even if the server says so.
+    useStore.getState().blockUser('u3');
+    expect(useStore.getState().applySeeAgainMatches([{ eventId: 'e4', userId: 'u3', at }])).toEqual([]);
+    expect(useStore.getState().notifications.length).toBe(before + 1);
   });
 
   it('rejects new groups on a cancelled outing and keeps it off the join quota', () => {

@@ -77,6 +77,11 @@ export interface PlanInvite {
   hostKey?: string;
   /** Φ28 — last time the invite card reached the server (absent = this device only). */
   remoteSyncedAt?: string;
+  /**
+   * Φ29 — travels inside the invite link; a reply link must carry it back, so
+   * only people who received the invite can answer when there is no server.
+   */
+  replyToken?: string;
 }
 
 export interface InviteResponse {
@@ -117,10 +122,23 @@ export interface PartnerVenue {
 export interface TicketReservation {
   id: string;
   provider: string;
-  status: 'awaiting_payments' | 'issued' | 'cancelled';
+  /**
+   * Φ29 — with the venue provider: awaiting_venue → (venue confirms)
+   * awaiting_payments → issued, or → declined. The demo starts at
+   * awaiting_payments.
+   */
+  status: 'awaiting_venue' | 'awaiting_payments' | 'issued' | 'declined' | 'cancelled';
   unitPrice: number;
   createdAt: string;
   payments: Record<string, 'pending' | 'paid'>;
+  /** Φ29 — venue confirmation. Host/venue keys stay on the host's device. */
+  venue?: {
+    holdId: string;
+    hostKey?: string;
+    venueKey?: string;
+    note?: string;
+    decidedAt?: string;
+  };
 }
 
 /** Seat handed to the next person on the group waitlist, at face value (DICE, adapted). */

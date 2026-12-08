@@ -182,8 +182,62 @@ service cloud.firestore {
       );
     }
 
+    // GIFs are https; Nakamas stickers are bundled images (/chat-hats/…) or small
+    // inline SVGs, which the app also uses as the fallback when a GIF does not load.
+    function validGifUrl(u) {
+      return u is string && (
+        (u.size() <= 2048 && u.matches('https://.*'))
+        || u.matches('/chat-hats/[A-Za-z0-9._-]+')
+        || (u.size() <= 8192 && u.matches('data:image/svg[+]xml.*')));
+    }
+
+    // Wall polls: 2–4 options, each with its own voter list.
+    function validPoll(p) {
+      return p is map
+        && p.keys().hasOnly(['id', 'question', 'options'])
+        && p.question is string && p.question.size() <= 140
+        && p.options is list && p.options.size() >= 2 && p.options.size() <= 4;
+    }
+
+    function noVotes(p) {
+      return p.options[0].voterIds.size() == 0
+        && p.options[1].voterIds.size() == 0
+        && (p.options.size() < 3 || p.options[2].voterIds.size() == 0)
+        && (p.options.size() < 4 || p.options[3].voterIds.size() == 0);
+    }
+
+    function uniqueVoterIds(ids) {
+      return ids is list && ids.size() == ids.toSet().size();
+    }
+
+    function sameOptionOnlyMyVote(n, o) {
+      return n.keys().hasOnly(['id', 'label', 'voterIds'])
+        && n.id == o.id && n.label == o.label
+        && uniqueVoterIds(n.voterIds) && n.voterIds.size() <= 1000
+        && n.voterIds.toSet().difference(o.voterIds.toSet()).hasOnly([request.auth.uid])
+        && o.voterIds.toSet().difference(n.voterIds.toSet()).hasOnly([request.auth.uid]);
+    }
+
+    function myVoteCount(p) {
+      return (request.auth.uid in p.options[0].voterIds ? 1 : 0)
+        + (request.auth.uid in p.options[1].voterIds ? 1 : 0)
+        + (p.options.size() < 3 ? 0 : (request.auth.uid in p.options[2].voterIds ? 1 : 0))
+        + (p.options.size() < 4 ? 0 : (request.auth.uid in p.options[3].voterIds ? 1 : 0));
+    }
+
+    function onlyMyVoteChanged(n, o) {
+      return validPoll(n)
+        && n.id == o.id && n.question == o.question
+        && n.options.size() == o.options.size()
+        && myVoteCount(n) <= 1
+        && sameOptionOnlyMyVote(n.options[0], o.options[0])
+        && sameOptionOnlyMyVote(n.options[1], o.options[1])
+        && (n.options.size() < 3 || sameOptionOnlyMyVote(n.options[2], o.options[2]))
+        && (n.options.size() < 4 || sameOptionOnlyMyVote(n.options[3], o.options[3]));
+    }
+
     function validPostData(d) {
-      return d.keys().hasOnly(['authorId', 'wallOwnerId', 'text', 'imageUrl', 'eventId', 'audience', 'createdAt', 'editedAt', 'pinned', 'commentsDisabled', 'taggedIds', 'tagApprovedIds', 'moderation'])
+      return d.keys().hasOnly(['authorId', 'wallOwnerId', 'text', 'imageUrl', 'imageUrls', 'gifUrl', 'gifFallbackUrl', 'poll', 'feeling', 'location', 'bg', 'eventId', 'audience', 'createdAt', 'editedAt', 'pinned', 'commentsDisabled', 'taggedIds', 'tagApprovedIds', 'moderation'])
         && (!('taggedIds' in d) || (d.taggedIds is list && d.taggedIds.size() <= 20))
         && (!('tagApprovedIds' in d) || (d.tagApprovedIds is list && d.get('taggedIds', []).hasAll(d.tagApprovedIds)))
         && (!('moderation' in d) || (d.moderation is map && d.moderation.status == 'removed'))
@@ -191,6 +245,13 @@ service cloud.firestore {
         && d.text is string && d.text.size() <= 2000
         && validAudience(d.audience, allBases())
         && (!('imageUrl' in d) || (d.imageUrl is string && d.imageUrl.size() <= 2048 && d.imageUrl.matches('https://.*')))
+        && (!('imageUrls' in d) || (d.imageUrls is list && d.imageUrls.size() <= 4))
+        && (!('gifUrl' in d) || validGifUrl(d.gifUrl))
+        && (!('gifFallbackUrl' in d) || validGifUrl(d.gifFallbackUrl))
+        && (!('poll' in d) || validPoll(d.poll))
+        && (!('feeling' in d) || (d.feeling is string && d.feeling.size() <= 32))
+        && (!('location' in d) || (d.location is string && d.location.size() <= 80))
+        && (!('bg' in d) || (d.bg is string && d.bg.size() <= 32))
         && (!('eventId' in d) || (d.eventId is string && d.eventId.size() <= 128))
         && (!('pinned' in d) || d.pinned is bool)
         && (!('commentsDisabled' in d) || d.commentsDisabled is bool);
@@ -239,6 +300,8 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.authorId == request.auth.uid
         && validPostData(request.resource.data)
+        // A new poll starts with no votes.
+        && (!('poll' in request.resource.data) || noVotes(request.resource.data.poll))
         && request.resource.data.createdAt == request.time
         && !('editedAt' in request.resource.data)
         && !('pinned' in request.resource.data)
@@ -257,10 +320,20 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && (
           (request.auth.uid == resource.data.authorId
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'audience', 'editedAt', 'commentsDisabled', 'imageUrl', 'eventId', 'taggedIds', 'tagApprovedIds'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'audience', 'editedAt', 'commentsDisabled', 'imageUrl', 'imageUrls', 'gifUrl', 'gifFallbackUrl', 'poll', 'feeling', 'location', 'bg', 'eventId', 'taggedIds', 'tagApprovedIds'])
             && connsOf(request.auth.uid).hasAll(request.resource.data.get('taggedIds', []))
             // Posts on someone else's wall keep the owner's audience.
-            && (resource.data.wallOwnerId == resource.data.authorId || !('audience' in request.resource.data.diff(resource.data).affectedKeys())))
+            && (resource.data.wallOwnerId == resource.data.authorId || !('audience' in request.resource.data.diff(resource.data).affectedKeys()))
+            // Authors vote like everyone else — they cannot rewrite other voters.
+            && (!('poll' in request.resource.data.diff(resource.data).affectedKeys())
+              || ('poll' in resource.data && onlyMyVoteChanged(request.resource.data.poll, resource.data.poll))))
+          || (canReadPost(resource.data)
+            && 'poll' in resource.data
+            && 'poll' in request.resource.data
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['poll'])
+            // A reader changes only their own vote: same question and options, and no
+            // other voter added or removed.
+            && onlyMyVoteChanged(request.resource.data.poll, resource.data.poll))
           || (request.auth.uid == resource.data.wallOwnerId
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pinned', 'commentsDisabled']))
           || (request.auth.uid in resource.data.get('taggedIds', [])
@@ -292,8 +365,8 @@ service cloud.firestore {
           && (request.resource.data.text.size() > 0 || request.resource.data.keys().hasAny(['imageUrl', 'gifUrl']))
           && request.resource.data.createdAt == request.time
           && (!('imageUrl' in request.resource.data) || (request.resource.data.imageUrl is string && request.resource.data.imageUrl.size() <= 2048 && request.resource.data.imageUrl.matches('https://.*')))
-          && (!('gifUrl' in request.resource.data) || (request.resource.data.gifUrl is string && request.resource.data.gifUrl.size() <= 2048 && request.resource.data.gifUrl.matches('https://.*')))
-          && (!('gifFallbackUrl' in request.resource.data) || (request.resource.data.gifFallbackUrl is string && request.resource.data.gifFallbackUrl.size() <= 2048 && request.resource.data.gifFallbackUrl.matches('https://.*')))
+          && (!('gifUrl' in request.resource.data) || validGifUrl(request.resource.data.gifUrl))
+          && (!('gifFallbackUrl' in request.resource.data) || validGifUrl(request.resource.data.gifFallbackUrl))
           && (!('parentId' in request.resource.data) || (request.resource.data.parentId is string && request.resource.data.parentId.size() <= 128))
           && (!('mentionIds' in request.resource.data) || (request.resource.data.mentionIds is list && request.resource.data.mentionIds.size() <= 20))
           && (request.auth.uid == get(postPath(postId)).data.authorId
@@ -394,6 +467,33 @@ service cloud.firestore {
           && (request.resource.data.at is number || request.resource.data.at is timestamp);
         allow update, delete: if false;
       }
+    }
+
+    // «Ξανά μαζί»: a person's marks after an outing. Private to their author —
+    // nobody else can ever read them. Only people from the author's own group
+    // for that event can be marked, at most 12. A Cloud Function
+    // (functions/src/seeAgain.ts) compares marks and writes seeAgainMatches,
+    // which only the two people concerned can read.
+    match /seeAgainPicks/{pickId} {
+      allow read, delete: if signedIn() && resource.data.uid == request.auth.uid;
+      allow create, update: if signedIn()
+        && request.auth.token.get('firebase', {}).get('sign_in_provider', '') != 'anonymous'
+        && request.resource.data.keys().hasOnly(['uid', 'eventId', 'groupId', 'to', 'at'])
+        && request.resource.data.uid == request.auth.uid
+        && pickId == request.resource.data.eventId + '_' + request.auth.uid
+        && request.resource.data.groupId is string
+        && get(groupPath(request.resource.data.groupId)).data.eventId == request.resource.data.eventId
+        && request.auth.uid in get(groupPath(request.resource.data.groupId)).data.memberIds
+        && request.resource.data.to is list
+        && request.resource.data.to.size() <= 12
+        && !(request.auth.uid in request.resource.data.to)
+        && request.resource.data.to.hasOnly(get(groupPath(request.resource.data.groupId)).data.memberIds)
+        && request.resource.data.at == request.time;
+    }
+
+    match /seeAgainMatches/{matchId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      allow write: if false;
     }
 
     match /strikes/{strikeId} {

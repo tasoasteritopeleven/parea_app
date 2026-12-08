@@ -10,7 +10,8 @@ coverage/
 test-results/
 data/runtime/events.json
 data/runtime/events.db
-data/runtime/invites.db
+data/runtime/*.db
+data/runtime/e2e/
 
 # Firebase emulator logs
 firestore-debug.log

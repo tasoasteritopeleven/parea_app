@@ -10,16 +10,25 @@ const REPLIES = [
   { el: 'Χρειάζομαι βοήθεια', en: 'Need help' },
 ];
 
-export function QuickReplies({ onSelect, disabled }: { onSelect: (text: string) => void; disabled?: boolean }) {
+export function QuickReplies({
+  onSelect,
+  disabled,
+  maxItems,
+}: {
+  onSelect: (text: string) => void;
+  disabled?: boolean;
+  maxItems?: number;
+}) {
   const { t } = useLanguage();
   if (disabled) return null;
+  const visible = typeof maxItems === 'number' ? REPLIES.slice(0, maxItems) : REPLIES;
   return (
     <div
       className="flex gap-1.5 overflow-x-auto px-3 py-1.5 noscrollbar shrink-0"
       role="toolbar"
       aria-label={t('Γρήγορες απαντήσεις', 'Quick replies')}
     >
-      {REPLIES.map((r) => (
+      {visible.map((r) => (
         <button
           key={r.en}
           type="button"

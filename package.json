@@ -22,11 +22,13 @@
     "test:e2e": "playwright test",
     "validate": "npm run typecheck && npm run lint:eslint && npm run audit:contrast && npm run test",
     "test:rules": "npx -y firebase-tools@14 emulators:exec --only firestore --project nakamas-rules-test \"vitest run server/firestore.rules.test.ts\"",
-    "set-role": "tsx scripts/set-role.ts"
+    "set-role": "tsx scripts/set-role.ts",
+    "test:e2e:server": "playwright test -c playwright.server.config.ts"
   },
   "dependencies": {
     "@google/genai": "^1.52.0",
     "@googlemaps/markerclusterer": "^2.6.2",
+    "@mediapipe/tasks-vision": "1.2.3",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-alert-dialog": "^1.1.15",
     "@radix-ui/react-aspect-ratio": "^1.1.8",
@@ -133,6 +135,8 @@
     },
     "tsx": {
       "esbuild": "^0.28.2"
-    }
+    },
+    "ws": "^8.23.1",
+    "engine.io": "^6.6.12"
   }
 }

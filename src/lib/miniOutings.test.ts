@@ -11,6 +11,7 @@ import {
   parseDurationHours,
   lockedMiniOutingFixtureIds,
   placeForArea,
+  preserveLockedFixtureDates,
   publicMiniOutingPin,
   rankMiniOutings,
   withFreshMiniOutingDates,
@@ -163,5 +164,48 @@ describe('mini outing last-minute filters', () => {
       [{ id: 'g-mo1', eventId: 'mo1', members: ['u2', 'u3'] }],
     );
     expect(waitlisted.has('mo1')).toBe(true);
+  });
+
+  it('keeps a booked Nakamas Night on the date they joined', () => {
+    const later = new Date('2026-12-10T12:00:00');
+    const locked = lockedMiniOutingFixtureIds(
+      [{ id: 'g-nn1', eventId: 'nn1', members: ['u2', 'u1'] }],
+      [{ id: 'g-nn1', eventId: 'nn1', members: ['u2'] }],
+    );
+    expect(locked.has('nn1')).toBe(true);
+    const booked = withFreshMiniOutingDates([{ id: 'nn1', date: '2026-12-08', time: '20:30' }], later, locked);
+    expect(booked[0].date).toBe('2026-12-08');
+    expect(booked[0].time).toBe('20:30');
+    const afterSeason = preserveLockedFixtureDates(
+      [{ id: 'nn1', date: dayFromNow(7, later), time: '20:30' }],
+      [{ id: 'nn1', date: '2026-12-08', time: '20:30' }],
+      locked,
+    );
+    expect(afterSeason[0].date).toBe('2026-12-08');
+  });
+
+  it('does not freeze a seed night when a seed member leaves without a replacement', () => {
+    const later = new Date('2026-12-10T12:00:00');
+    const locked = lockedMiniOutingFixtureIds(
+      [{ id: 'g-nn1', eventId: 'nn1', members: ['u2'] }],
+      [{ id: 'g-nn1', eventId: 'nn1', members: ['u2', 'u1'] }],
+    );
+    expect(locked.has('nn1')).toBe(false);
+    const rolled = withFreshMiniOutingDates([{ id: 'nn1', date: '2026-12-08', time: '20:30' }], later, locked);
+    expect(rolled[0].date).toBe(dayFromNow(7, later));
+  });
+
+  it('keeps a server-moved booked outing instead of the old local slot', () => {
+    const locked = lockedMiniOutingFixtureIds(
+      [{ id: 'g-mo4', eventId: 'mo4', members: ['u2', 'u1'] }],
+      [{ id: 'g-mo4', eventId: 'mo4', members: ['u2'] }],
+    );
+    const kept = preserveLockedFixtureDates(
+      [{ id: 'mo4', date: '2026-12-07', time: '11:00', scheduleOverride: true }],
+      [{ id: 'mo4', date: '2026-11-22', time: '17:00' }],
+      locked,
+    );
+    expect(kept[0].date).toBe('2026-12-07');
+    expect(kept[0].time).toBe('11:00');
   });
 });

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ChevronDown, Coffee, Plus, Shield } from 'lucide-react';
 import { useLanguage } from '../../lib/i18n';
 import { useStore } from '../../store';
+import { useUIStore } from '../../store/uiStore';
 import { usePlansFormingFeed } from '../../hooks/usePlansFormingFeed';
 import { PlansFormingCard, PlansFormingGroupCard } from './PlansFormingCard';
 import { JoinRequestPreviewModal } from './JoinRequestPreviewModal';
@@ -20,7 +22,7 @@ import { useEventsResource } from '../../hooks/useEventsQuery';
 import { usePageContrast } from '../../hooks/usePageContrast';
 import { PAGE_FILL } from '../layout/PageShell';
 import { cn } from '../../lib/utils';
-import { APP_TYPO } from '../../lib/typographyTokens';
+import { APP_TYPO, HOME_TYPO } from '../../lib/typographyTokens';
 import { toast } from 'sonner';
 import type { Event } from '../../types';
 import type { PlansFormingEnrichedItem } from '../../lib/plansFormingUtils';
@@ -34,7 +36,6 @@ import {
 } from './BuddySeekChrome';
 import { formatLocationArea } from '../../lib/eventDisplay';
 import { formatPlanWhen } from '../../lib/dateLocale';
-import { DiscoverCardImagePicker } from '../home/DiscoverCardImagePicker';
 import { useDiscoverCardImageDepth } from '../../hooks/useDiscoverCardImageDepth';
 import { countNoun } from '../../lib/plural';
 
@@ -75,8 +76,11 @@ export default function BuddySeekPageContent() {
   const { events, isLoading, isError, refetch } = useEventsResource();
   const currentUser = useStore((s) => s.currentUser);
   const users = useStore((s) => s.users);
+  const minimalMode = useUIStore((s) => s.minimalMode);
+  const effectiveDepth = minimalMode ? 'photo' : cardImage.depth;
   const availability = useStore((s) => s.userSettings.availability);
   const [showQueuedSeeks, setShowQueuedSeeks] = useState(false);
+  const [sentOpenInMinimal, setSentOpenInMinimal] = useState(false);
 
   const [filter, setFilter] = useState<BuddySeekFilterKey>('all');
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -179,25 +183,77 @@ export default function BuddySeekPageContent() {
     visibleIds: visibleSeeks.slice(0, 8).map((i) => i.intent.id),
   });
 
+  const minimalFilters: { key: BuddySeekFilterKey; el: string; en: string }[] = [
+    { key: 'all', el: 'Όλα', en: 'All' },
+    { key: 'high_match', el: 'Συμβατά', en: 'High match' },
+    { key: 'saved_events', el: 'Αποθηκευμένες', en: 'Saved' },
+    { key: 'open_spots', el: 'Ανοιχτές θέσεις', en: 'Open spots' },
+    { key: 'small_groups', el: 'Μικρές ομάδες', en: 'Small groups' },
+    { key: 'flexible', el: 'Ευέλικτα', en: 'Flexible' },
+    { key: 'verified', el: 'Επαληθευμένοι', en: 'Verified' },
+  ];
+
   return (
-    <div className={cn(PAGE_FILL, 'space-y-7 pb-32 pt-4 md:pb-8')}>
-      <header className="space-y-3">
-        <div className="space-y-1.5">
-          <h1 className={cn(APP_TYPO.pageTitle, a.head)}>{t('Βρες Nakamas', 'Find Nakamas')}</h1>
-          <PlansFormingValueHero insights={feed.insights} />
-        </div>
-        {/* StatsBar omitted when ValueHero already states compatible count — less chrome. */}
-        {feed.insights.compatiblePlans === 0 && (
-          <PlansFormingStatsBar plain insights={feed.insights} />
-        )}
-        <BuddySeekPageActions
-          onPrivacy={() => navigate('/settings?section=buddy-seek')}
-          onNewRequest={() => setEventPickerOpen(true)}
-          onMyPlans={() => navigate('/plans')}
-          onNearbyNow={() => setSheetOpen(true)}
-          onVibe={currentUser && !currentUser.vibe ? () => navigate('/profile') : undefined}
-        />
-      </header>
+    <div className={cn(minimalMode ? 'mx-auto max-w-5xl space-y-6 md:space-y-7 pb-24 md:pb-10' : cn(PAGE_FILL, 'space-y-7 pb-32 pt-4 md:pb-8'))}>
+      {minimalMode ? (
+        <header className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 className={cn(APP_TYPO.pageTitle, 'text-ink')}>{t('Βρες Nakamas', 'Find Nakamas')}</h1>
+              <p className="mt-0.5 text-xs font-medium text-ink-muted">
+                {feed.insights.compatiblePlans > 0
+                  ? t(`${countNoun(feed.insights.compatiblePlans, 'παρέα', 'παρέες')} τώρα`, `${countNoun(feed.insights.compatiblePlans, 'group', 'groups')} now`)
+                  : t('Βρες παρέα για εκδήλωση', 'Find company for an event')}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSheetOpen(true)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink/[0.045] px-3 text-xs font-semibold text-ink hover:bg-ink/[0.08] transition-colors"
+              >
+                <Coffee className="h-3.5 w-3.5 text-ink-muted" aria-hidden />
+                <span>{t('Παρέα τώρα', 'Now')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/settings?section=buddy-seek')}
+                aria-label={t('Απόρρητο', 'Privacy')}
+                title={t('Απόρρητο', 'Privacy')}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-ink/[0.045] text-ink-muted hover:text-ink hover:bg-ink/[0.08] transition-colors"
+              >
+                <Shield className="h-3.5 w-3.5" aria-hidden />
+              </button>
+              <button
+                type="button"
+                onClick={() => setEventPickerOpen(true)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent px-3 text-xs font-semibold text-accent-fg hover:bg-accent-strong transition-colors"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden />
+                <span>{t('Νέο αίτημα', 'New request')}</span>
+              </button>
+            </div>
+          </div>
+        </header>
+      ) : (
+        <header className="space-y-3">
+          <div className="space-y-1.5">
+            <h1 className={cn(APP_TYPO.pageTitle, a.head)}>{t('Βρες Nakamas', 'Find Nakamas')}</h1>
+            <PlansFormingValueHero insights={feed.insights} />
+          </div>
+          {/* StatsBar omitted when ValueHero already states compatible count — less chrome. */}
+          {feed.insights.compatiblePlans === 0 && (
+            <PlansFormingStatsBar plain insights={feed.insights} />
+          )}
+          <BuddySeekPageActions
+            onPrivacy={() => navigate('/settings?section=buddy-seek')}
+            onNewRequest={() => setEventPickerOpen(true)}
+            onMyPlans={() => navigate('/plans')}
+            onNearbyNow={() => setSheetOpen(true)}
+            onVibe={currentUser && !currentUser.vibe ? () => navigate('/profile') : undefined}
+          />
+        </header>
+      )}
 
       {feed.myActivePlan && (
         <PlansFormingYourPlanBanner
@@ -236,7 +292,7 @@ export default function BuddySeekPageContent() {
         </section>
       )}
 
-      {sentByMe.length > 0 && (
+      {sentByMe.length > 0 && (!minimalMode ? (
         <section className={cn('rounded-2xl border p-4 space-y-2', a.cardSurface, a.borderB)}>
           <PlansFormingSectionTitle title={t('Αιτήματα που έστειλα', 'Requests I sent')} />
           {sentByMe.map((j) => {
@@ -270,38 +326,108 @@ export default function BuddySeekPageContent() {
             );
           })}
         </section>
-      )}
-
-      {/* Filters and the card-photo choice share one row. */}
-      <div ref={filterBarRef} className="scroll-mt-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1">
-        <BuddySeekFilterBar
-          filter={filter}
-          filterCounts={filterCounts}
-          filtersOpen={filtersOpen}
-          onToggleOpen={() => {
-            setFiltersOpen((open) => {
-              const next = !open;
-              if (next) {
-                requestAnimationFrame(() => {
-                  filterBarRef.current?.scrollIntoView({
-                    block: 'start',
-                    behavior: 'smooth',
-                  });
-                });
-              }
-              return next;
-            });
-          }}
-          onChange={setFilter}
-        />
+      ) : (
+        <div className="rounded-2xl border border-border/80 bg-surface-raised overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setSentOpenInMinimal((v) => !v)}
+            aria-expanded={sentOpenInMinimal}
+            className="flex w-full items-center justify-between gap-3 px-4 py-3 min-h-[44px] text-left text-xs font-semibold text-ink hover:bg-ink/[0.03] transition-colors"
+          >
+            <span>{t(`Αιτήματα που έστειλα (${sentByMe.length})`, `Requests I sent (${sentByMe.length})`)}</span>
+            <ChevronDown className={cn('h-4 w-4 text-ink-muted transition-transform', sentOpenInMinimal && 'rotate-180')} aria-hidden />
+          </button>
+          {sentOpenInMinimal && (
+            <div className="space-y-2 border-t border-border/70 p-3">
+              {sentByMe.map((j) => {
+                const request = companyRequests.find((r) => r.id === j.companyRequestId);
+                const event = request ? events.find((e) => e.id === request.eventId) : null;
+                const target = j.targetUserId ? users.find((u) => u.id === j.targetUserId) : null;
+                return (
+                  <div
+                    key={j.id}
+                    className="rounded-xl border border-border/70 bg-surface px-3 py-2 text-xs font-medium flex items-center justify-between gap-2"
+                  >
+                    <span className="truncate text-ink">
+                      {event?.title ?? t('Αίτημα', 'Request')}
+                      {target ? ` · ${target.name.split(' ')[0]}` : ''}
+                    </span>
+                    <span
+                      className={cn(
+                        'shrink-0 text-xs font-bold px-2 py-0.5 rounded-full',
+                        j.status === 'pending' && 'bg-amber-100 text-amber-800',
+                        j.status === 'accepted' && 'bg-emerald-100 text-emerald-800',
+                        j.status === 'declined' && 'bg-red-100 text-red-700',
+                        (j.status === 'withdrawn' || j.status === 'expired') && 'bg-gray-100 text-gray-600',
+                      )}
+                    >
+                      {joinStatusLabel(j.status, t)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
-        <DiscoverCardImagePicker
-          depth={cardImage.depth}
-          options={cardImage.options}
-          onChange={cardImage.setDepth}
-        />
-      </div>
+      ))}
+
+      {/* Filters */}
+      {minimalMode ? (
+        <div
+          ref={filterBarRef}
+          className="flex items-center gap-1.5 overflow-x-auto noscrollbar pb-0.5 pr-8 max-w-full [mask-image:linear-gradient(to_right,black_84%,transparent)] sm:[mask-image:none]"
+          role="group"
+          aria-label={t('Φίλτρα', 'Filters')}
+        >
+          {minimalFilters.map(({ key, el, en }) => {
+            const active = filter === key;
+            const count = filterCounts[key];
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setFilter(active && key !== 'all' ? 'all' : key)}
+                className={cn(
+                  HOME_TYPO.filterChip,
+                  'shrink-0 rounded-full px-3.5 transition-colors whitespace-nowrap gap-1',
+                  active
+                    ? 'bg-ink text-surface font-bold'
+                    : 'bg-ink/[0.045] text-ink-muted hover:text-ink hover:bg-ink/[0.08]',
+                )}
+              >
+                <span>{t(el, en)}</span>
+                {count > 0 && key !== 'all' && <span className="tabular-nums opacity-70">{count}</span>}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div ref={filterBarRef} className="scroll-mt-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <div className="min-w-0 flex-1">
+          <BuddySeekFilterBar
+            filter={filter}
+            filterCounts={filterCounts}
+            filtersOpen={filtersOpen}
+            onToggleOpen={() => {
+              setFiltersOpen((open) => {
+                const next = !open;
+                if (next) {
+                  requestAnimationFrame(() => {
+                    filterBarRef.current?.scrollIntoView({
+                      block: 'start',
+                      behavior: 'smooth',
+                    });
+                  });
+                }
+                return next;
+              });
+            }}
+            onChange={setFilter}
+          />
+          </div>
+        </div>
+      )}
 
       <ResourceStateGate
         isLoading={isLoading}
@@ -321,13 +447,13 @@ export default function BuddySeekPageContent() {
                 subtitle={t(countNoun(visibleSeeks.length, 'αποτέλεσμα', 'αποτελέσματα'), countNoun(visibleSeeks.length, 'result', 'results'))}
               />
               {/* Same grid as My Plans: one column on phones, 2–3 on wider screens. */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className={cn('grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3', minimalMode ? 'gap-5 sm:gap-6' : 'gap-4')}>
               {visibleSeeks.map((item) => (
                 <PlansFormingCard
                   key={item.intent.id}
                   item={item}
                   variant="page"
-                  imageDepth={cardImage.depth}
+                  imageDepth={effectiveDepth}
                   onDismiss={() => {
                     dismiss(item.intent.id);
                     toast(t('Απόκρυψη', 'Hidden'), {
@@ -362,7 +488,7 @@ export default function BuddySeekPageContent() {
               <PlansFormingSectionTitle title={t('Ομάδες με ανοιχτές θέσεις', 'Groups with open spots')} />
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {recruitingGroups.map((entry) => (
-                  <PlansFormingGroupCard key={entry.group.id} entry={entry} variant="page" imageDepth={cardImage.depth} />
+                  <PlansFormingGroupCard key={entry.group.id} entry={entry} variant="page" imageDepth={effectiveDepth} />
                 ))}
               </div>
             </section>
@@ -435,8 +561,8 @@ export default function BuddySeekPageContent() {
             sendJoin(preview.intent.id);
             toast.success(t('Αίτημα εστάλη', 'Request sent'), {
               action: {
-                label: t('Inbox', 'Inbox'),
-                onClick: () => navigate('/inbox'),
+                label: t('Συνομιλίες', 'Chats'),
+                onClick: () => navigate('/chats'),
               },
             });
           }}

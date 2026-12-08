@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { ActionArgs, AiLang, RiskTier } from '../ai/types';
+import type { ChatSmartRef } from '../types/chat';
 
 export type CopilotEngine = 'gemini' | 'local';
 export type ActionStatus = 'pending' | 'done' | 'failed' | 'cancelled' | 'undone';
@@ -25,6 +26,7 @@ export interface CopilotMessage {
   /** Language the user wrote in for this turn — assistant replies follow it. */
   lang?: AiLang;
   eventIds?: string[];
+  smartRefs?: ChatSmartRef[];
   link?: { path: string; el: string; en: string };
   action?: CopilotActionCard;
   engine?: CopilotEngine;

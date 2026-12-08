@@ -1,6 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { motion } from 'motion/react';
 import { useStore } from '../../store';
 import { Badge } from '../common/Badge';
 import { Button } from '../common/Button';
@@ -24,8 +23,11 @@ import { EventDetailQrModal } from './EventDetailQrModal';
 import EventDetailPageContent from './EventDetailPageContent';
 import { LookingForCompanyPanel } from '../buddySeek/LookingForCompanyPanel';
 import { AppSelect } from '../common/AppSelect';
-import { computeMatchScore } from '../../lib/matching';
+import { SharedInterestsChip } from './SharedInterestsChip';
 import { NakamasGoing } from '../outings/NakamasGoing';
+import { EventConditionsSection } from '../conditions/EventConditionsSection';
+import { EventConditionsChip } from '../conditions/EventConditionsChip';
+import { RelatedEventsCarousel } from '../conditions/RelatedEventsCarousel';
 import { HikeRouteCard } from '../outings/HikeRouteCard';
 import { isDarkTheme } from '../../lib/themes';
 import { cn } from '../../lib/utils';
@@ -34,6 +36,8 @@ import { EventCoverImg } from '../common/EventCoverImg';
 import { useCategoryLabel } from '../../hooks/useCategoryLabel';
 import { isLiveCatalogEvent, selectMyEventGroups } from '../../lib/eventDisplay';
 import { formatEur } from '../../lib/money';
+import { useUIStore } from '../../store/uiStore';
+import { EventDetailMinimal } from './EventDetailMinimal';
 
 const ShareToWallModal = lazy(() => import('../wall/ShareToWallModal'));
 
@@ -54,6 +58,7 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
   const { t, language } = useLanguage();
   const categoryLabel = useCategoryLabel();
   const theme = useStore((s) => s.theme);
+  const minimalMode = useUIStore((s) => s.minimalMode);
   const panelDark = darkSurface || isDarkTheme(theme);
   const [groupSizeFilter, setGroupSizeFilter] = useState<'All' | '3' | '4' | '5' | '6+'>('All');
   const [discountFilter, setDiscountFilter] = useState(false);
@@ -138,10 +143,57 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
 
   if (!event) return <div className="p-5 text-center text-ink-muted font-medium">{t('Η εκδήλωση δεν βρέθηκε', 'Event not found')}</div>;
 
+  if (minimalMode) {
+    const allGroupsForEvent = groups.filter((g) => g.eventId === eventId && g.status !== 'cancelled');
+    return (
+      <>
+        <EventDetailMinimal
+          event={event}
+          eventGroups={eventGroups}
+          allGroupsForEvent={allGroupsForEvent}
+          spotsLeftEvent={spotsLeftEvent}
+          myGroupForEvent={myGroupForEvent}
+          isMemberOfEvent={isMemberOfEvent}
+          isWaitlistedOnly={isWaitlistedOnly}
+          organizer={organizer}
+          currentUser={currentUser}
+          accent={accent}
+          panelDark={panelDark}
+          isSaved={isSaved}
+          onSave={handleSave}
+          onQr={() => setShowQRCode(true)}
+          onShare={handleShare}
+          onShareToWall={() => setShareWallOpen(true)}
+          isCopied={isCopied}
+          onAddToGoogleCalendar={handleAddToGoogleCalendar}
+          onDownloadIcs={handleDownloadIcs}
+          calendarAvailability={calendarAvailability}
+          isWaitlisted={isWaitlisted}
+          onJoinWaitlist={handleJoinWaitlist}
+          onPrimaryJoin={handlePrimaryJoin}
+          groupSizeFilter={groupSizeFilter}
+          setGroupSizeFilter={setGroupSizeFilter}
+          discountFilter={discountFilter}
+          setDiscountFilter={setDiscountFilter}
+        />
+        <EventDetailQrModal open={showQRCode} onClose={() => setShowQRCode(false)} />
+        {shareWallOpen && (
+          <Suspense fallback={null}>
+            <ShareToWallModal
+              eventId={event.id}
+              eventTitle={event.title}
+              open={shareWallOpen}
+              onClose={() => setShareWallOpen(false)}
+            />
+          </Suspense>
+        )}
+      </>
+    );
+  }
+
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
+    <div
+      key="event-detail-full"
       className="mx-auto max-w-full space-y-4 pb-24 md:pb-5"
     >
       {/* Header */}
@@ -171,9 +223,9 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
         </div>
 
         <div className="relative w-full h-48 md:h-64 lg:h-80 rounded-2xl overflow-hidden shadow-soft-md">
-          <motion.div layoutId={`event-image-${event.id}`} className="h-full w-full">
+          <div className="h-full w-full">
             <EventCoverImg event={event} className="w-full h-full object-cover" />
-          </motion.div>
+          </div>
           <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
         </div>
 
@@ -189,16 +241,14 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
                -{event.groupDiscount.percentage}% {t('έκπτωση για', 'off for')} {event.groupDiscount.minSize}+ {t('άτομα', 'people')}
              </Badge>
           )}
+          {/* «Πριν πας» as a popup, right where the event's facts are; the full card is further down. */}
+          <EventConditionsChip event={event} labelled inPage />
           {event.minTrustTierAccess === '3_high_trust' && (
             <Badge variant="outline" icon={<ShieldCheck className="h-3 w-3" />}>{t('Πρόσβαση με επαλήθευση', 'Verified Access')}</Badge>
           )}
 
-          {/* Match score: the same formula as the event card, and the only coloured chip here. */}
-          {currentUser && event.tags && event.tags.length > 0 && (
-            <Badge variant="outline" className="text-accent-strong font-bold bg-accent-soft border-accent/20">
-              {computeMatchScore(currentUser, event)}% {t('Ταίριασμα', 'Match')}
-            </Badge>
-          )}
+          {/* What you share with this event, named on tap. The only coloured chip here. */}
+          {currentUser && <SharedInterestsChip user={currentUser} event={event} />}
         </div>
         <h1 className={cn(APP_TYPO.pageTitle, 'text-ink mb-2 md:mb-0')}>{event.title}</h1>
         <EventDetailPageContent event={event} accent={accent} darkSurface={panelDark} className="mt-4" />
@@ -215,6 +265,8 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
              <EventDetailSafetySection event={event} accent={accent} darkSurface={panelDark} />
              <EventDetailAdventureSection event={event} accent={accent} darkSurface={panelDark} />
           </section>
+          {/* Weather at the event's hour, the trip, who is going; better dates when it falls through. */}
+          <EventConditionsSection event={event} />
           {/* Φ27 — hiking route: numbers for everyone, start point for confirmed members. */}
           {event.route && (
             <HikeRouteCard
@@ -227,7 +279,7 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
               )}
             />
           )}
-          <EventDetailReliabilityNote event={event} accent={accent} darkSurface={panelDark} />
+          <EventDetailReliabilityNote accent={accent} darkSurface={panelDark} />
         </div>
 
         {/* Right Column: Groups & Actions */}
@@ -321,6 +373,24 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
             ))}
 
             {isLiveCatalogEvent(event) && (
+              <div className="rounded-2xl overflow-hidden border border-border mb-4">
+                <div className="bg-gradient-to-br from-hero-from to-hero-to p-3 flex items-center justify-between gap-3">
+                  <p className="text-sm font-bold text-hero-fg truncate">{event.title}</p>
+                  <button
+                    type="button"
+                    onClick={() => void handleShare()}
+                    className="shrink-0 min-h-8 rounded-full bg-hero-fg/15 px-3 text-xs font-bold text-hero-fg hover:bg-hero-fg/25 transition-colors"
+                  >
+                    {t('Κάλεσε φίλο →', 'Invite a friend →')}
+                  </button>
+                </div>
+                <div className="px-3 py-2 bg-surface-raised text-2xs font-medium text-ink-muted">
+                  {t('Στείλε τον σύνδεσμο σε φίλο που θα ήθελες μαζί σου.', 'Send the link to a friend you want with you.')}
+                </div>
+              </div>
+            )}
+
+            {isLiveCatalogEvent(event) && (
             <div className="space-y-4 pt-5 border-t border-border">
               <div className="grid grid-cols-1 gap-3">
                 <Button variant="outline" className="w-full border-border text-ink hover:bg-ink/5" size="lg" disabled={isWaitlisted} onClick={handleJoinWaitlist}>
@@ -328,7 +398,7 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
                 </Button>
               </div>
               <div className="text-2xs text-ink-muted font-medium bg-surface rounded-lg text-center p-3 leading-relaxed tracking-wide">
-                {t('Δημιούργησε νέα ομάδα 3-5 ατόμων. ', 'Create a new 3-5 person group. ')}
+                {t('Δημιούργησε νέα ομάδα 3–5 ατόμων. ', 'Create a new 3–5 person group. ')}
                 {event.isPaid ? (
                   <span className="block mt-1 font-bold text-ink">{t('Η πληρωμή κρατιέται και χρεώνεται όταν επιβεβαιωθεί η ομάδα.', 'Payment is held and charged when the group is confirmed.')}</span>
                 ) : (
@@ -340,6 +410,9 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
           </div>
         </div>
       </div>
+
+      {/* Other events that do not clash with this one or with your plans. */}
+      <RelatedEventsCarousel event={event} />
 
       {/* Mobile Sticky CTA — primary: Find Nakamas (gated). It sits on top of the
           bottom navigation (it used to cover it, so the nav could not be tapped). */}
@@ -366,6 +439,6 @@ export default function EventDetailPageBody({ accent, darkSurface = false }: Eve
           <ShareToWallModal eventId={event.id} eventTitle={event.title} open={shareWallOpen} onClose={() => setShareWallOpen(false)} />
         </Suspense>
       )}
-    </motion.div>
+    </div>
   );
 }

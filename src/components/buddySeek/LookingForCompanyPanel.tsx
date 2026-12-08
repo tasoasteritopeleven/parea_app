@@ -438,8 +438,8 @@ export function LookingForCompanyPanel({
             if (id) {
               toast.success(t('Αίτημα εστάλη', 'Request sent'), {
                 action: {
-                  label: t('Inbox', 'Inbox'),
-                  onClick: () => navigate('/inbox'),
+                  label: t('Συνομιλίες', 'Chats'),
+                  onClick: () => navigate('/chats'),
                 },
               });
             } else toast.error(t('Δεν ήταν δυνατή η αποστολή', 'Could not send'));

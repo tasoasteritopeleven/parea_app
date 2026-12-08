@@ -171,7 +171,7 @@ export default function SavedEventsPageContent() {
                   {event.safetyLevel === 'high_trust'
                     ? t('Επιβεβαιωμένη ομάδα', 'Confirmed group')
                     : event.safetyLevel === 'medium'
-                      ? t('Οργανωμένος host', 'Organized host')
+                      ? t('Με οικοδεσπότη', 'With a host')
                       : t('Δημόσιος χώρος', 'Public venue')}
                 </p>
                 <p className={cn('card-meta mt-auto pt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5', a.sub)}>

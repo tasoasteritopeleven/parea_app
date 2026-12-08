@@ -163,7 +163,7 @@ export function HomeMobileFilterSheet({
             {([
               { value: 'All' as const, el: 'Όλοι οι χώροι', en: 'All venues' },
               { value: 'low' as const, el: 'Δημόσιοι χώροι', en: 'Public spots' },
-              { value: 'medium' as const, el: 'Οργανωμένοι hosts', en: 'Organized hosts' },
+              { value: 'medium' as const, el: 'Με οικοδεσπότη', en: 'With a host' },
               { value: 'high_trust' as const, el: 'Επαληθευμένες ομάδες', en: 'Verified groups' },
             ]).map((opt) => (
               <button key={opt.value} type="button" onClick={() => setSafetyFilter(opt.value)} className={chip(safetyFilter === opt.value)}>
